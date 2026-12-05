@@ -37,6 +37,8 @@ First milestone: skeleton and read-only tooling. Not release-ready.
   licensing note, interruption approval.
 - CI: lint, tests on Python 3.11/3.12/3.13, and a secret scan over the full history.
 - `scripts/secret_scan.py`: stdlib scanner (working tree, staged, all commits).
+- `LICENSE` (MIT, owner-approved), `pyproject.toml` metadata and both READMEs updated
+  to match; `tests/test_license.py` keeps the three in sync.
 
 ### Notes
 - Qdrant image tag and embedding model are intentionally not pinned yet. `doctor`

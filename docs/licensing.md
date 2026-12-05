@@ -2,13 +2,21 @@
 
 ## Current state
 
-There is **no LICENSE file** in this repository. MIT is the proposed licence for the
-original code, and it is **not applied** until the repository owner approves it in
-writing. Adding a licence the owner has not approved would be the wrong kind of
-convenience.
+MIT, granted by the repository owner for this repository only
+(`jeromepepermans/hermes-bdc-memory`). The canonical text is [LICENSE](../LICENSE):
 
-Until then: the code is publicly readable for evaluation and review; reuse, copying
-and redistribution are not granted.
+```text
+MIT License
+
+Copyright (c) 2026 Jérôme Pepermans
+```
+
+The licence is declared in three places that must stay consistent — `LICENSE`,
+`pyproject.toml` (`license` + the OSI classifier) and the READMEs — and
+`tests/test_license.py` fails if they drift apart.
+
+The grant is scoped to this public repository. It does not extend to any other
+repository, private or public, of the same owner.
 
 ## Originality
 

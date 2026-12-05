@@ -217,9 +217,12 @@ rule; CI runs lint, unit/integration tests and a secret scan over the whole hist
 
 ## License
 
-No license file yet: **MIT is proposed** for the original code and awaits the owner's
-approval. Nothing is relicensed from third-party code, and there are no runtime
-dependencies. See [docs/licensing.md](docs/licensing.md).
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Jérôme Pepermans.
+
+The licence covers the original code, tests, fixtures and documentation in this
+repository. There is no third-party code and no runtime dependency, so nothing else is
+being relicensed. Contributions are accepted under the same terms. Details:
+[docs/licensing.md](docs/licensing.md).
 
 ## Repository layout
 

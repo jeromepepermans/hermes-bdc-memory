@@ -176,9 +176,12 @@ tout l'historique.
 
 ## Licence
 
-Pas encore de fichier de licence : **MIT est proposée** pour le code original et attend
-l'accord du titulaire. Aucun code tiers n'est relicencié, et il n'y a aucune dépendance
-d'exécution. Voir [docs/licensing.md](docs/licensing.md).
+MIT — voir [LICENSE](LICENSE). Copyright (c) 2026 Jérôme Pepermans.
+
+La licence couvre le code original, les tests, les fixtures et la documentation de ce
+dépôt. Aucun code tiers n'est présent et il n'y a aucune dépendance d'exécution : rien
+d'autre n'est donc relicencié. Les contributions sont acceptées aux mêmes conditions.
+Détails : [docs/licensing.md](docs/licensing.md).
 
 ## Arborescence
 

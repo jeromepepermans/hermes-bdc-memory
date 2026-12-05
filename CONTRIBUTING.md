@@ -49,6 +49,8 @@ fixture will be asked to change.
 - State what you actually ran. If something is untested, say so in the pull request
   and in the code comment — an honest gap is acceptable, a silent one is not.
 - Do not bump versions or edit `CHANGELOG.md` unless the maintainer asks.
+- By opening a pull request you agree that your contribution is licensed under the
+  MIT licence in [LICENSE](LICENSE), without additional terms.
 
 ## Reporting a bug
 

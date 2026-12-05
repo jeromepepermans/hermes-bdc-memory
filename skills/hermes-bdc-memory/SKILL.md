@@ -3,7 +3,7 @@ name: hermes-bdc-memory
 description: "Install and run a self-hosted Hermes memory stack."
 version: 0.1.0
 author: Jérôme Pepermans (jeromepepermans), Hermes Agent
-license: Pending owner approval (see docs/licensing.md)
+license: MIT
 platforms: [linux]
 metadata:
   hermes:
