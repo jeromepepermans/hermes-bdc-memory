@@ -1,0 +1,54 @@
+# hermes-bdc-memory - example configuration
+#
+# Copy to ~/.config/hermes-bdc-memory/config.toml (or pass --config PATH).
+# This file contains NO secrets: only the *names* of environment variables
+# that hold credentials. Values are read from the environment at runtime.
+
+[paths]
+# Where Hermes Agent stores its configuration and profiles (read-only for us).
+hermes_home = "~/.hermes"
+# Markdown vault: notes, authorized raw intake, generated wiki.
+vault = "~/hermes-bdc-memory/vault"
+raw = "~/hermes-bdc-memory/vault/raw"
+wiki = "~/hermes-bdc-memory/vault/wiki"
+registry = "~/hermes-bdc-memory/vault/registry.jsonl"
+# Tool state: generated config, compose file, logs, backups.
+work_dir = "~/.local/share/hermes-bdc-memory"
+
+[qdrant]
+# Loopback by default. Do not expose this port publicly.
+url = "http://127.0.0.1:6333"
+collection = "bdc_notes"
+# Two distinct variables: the MCP read path only ever sees the read-only key.
+readonly_key_env = "BDC_MEMORY_QDRANT_READONLY_KEY"
+write_key_env = "BDC_MEMORY_QDRANT_WRITE_KEY"
+
+[intake]
+# Scrib (or a human) writes authorized raw notes; nothing else feeds raw/.
+enabled = true
+adapter = "scrib"
+extensions = [".md", ".markdown", ".txt"]
+
+[retrieval]
+# Read-first: if the note is known, read it. Search only when needed.
+direct_read_first = true
+hybrid_candidates = 20
+context_budget_tokens = 6000
+exact_search = true
+
+[serve]
+# stdio for a locally launched MCP server; bind stays loopback if HTTP is used.
+transport = "stdio"
+mcp_name = "bdc-memory"
+bind = "127.0.0.1"
+port = 8765
+
+[versions]
+# Empty until a version is tested and published. apply refuses unpinned images.
+qdrant_image_tag = ""
+python_min = "3.11"
+
+[checks]
+timeout_seconds = 5.0
+http_timeout_seconds = 3.0
+max_scan_entries = 20000

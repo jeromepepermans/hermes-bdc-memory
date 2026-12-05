@@ -1,0 +1,85 @@
+# Production runbook (draft)
+
+**This runbook is incomplete on purpose.** Only the steps marked *available* are
+implemented at milestone 1. Everything else describes the procedure the project
+commits to, and is not yet executable. Do not treat this file as an installation
+guide for a live system.
+
+## 0. Pre-flight (available)
+
+```bash
+python3 skills/hermes-bdc-memory/scripts/doctor.py --config <config.toml> --json > /tmp/doctor.json
+python3 skills/hermes-bdc-memory/scripts/plan.py --config <config.toml> > /tmp/plan.txt
+```
+
+Read every `warn` and `fail` line. Record the approval digest from `plan.txt`.
+Expected warnings on a clean host: unreachable Qdrant, unpinned versions, missing
+vault.
+
+## 1. Rehearse (available)
+
+1. Copy the vault to a scratch directory (`rsync -a --delete`).
+2. Point a copy of the configuration at the copy.
+3. Run `doctor`, then `plan`.
+4. Do not proceed until you can explain every proposed change.
+
+## 2. Install (planned — milestone 2)
+
+```text
+hermes-bdc-memory apply --config <config.toml> --approve <digest>
+```
+
+Required properties of `apply` before it may ship:
+
+- Idempotent: a second run changes nothing and says so.
+- Never overwrites a file it did not create (diff + explicit consent instead).
+- Writes a restorable archive before the first change.
+- Refuses unpinned image tags.
+- Never publishes a port on a public interface.
+- Never restarts a service without the approved digest.
+
+## 3. Activate the profile (planned — milestone 2)
+
+Editing the Hermes configuration makes the MCP client reconnect. That is an
+interruption: quote it, get approval, then apply. See
+[approval-and-interruptions.md](approval-and-interruptions.md).
+
+## 4. Verify (planned — milestone 3)
+
+1. Ingest one synthetic note end to end: `raw/` → wiki → registry → Qdrant.
+2. In a **new** Hermes session, ask a question answered by that note. The answer must
+   cite the note path.
+3. Ask a question the corpus cannot answer. The answer must be "not found".
+4. Repeat with the note removed; the answer must flip to "not found" and no stale
+   citation may survive.
+
+## 5. Backup (planned — milestone 3)
+
+Back up: the vault (git remote + archive), the registry, the compose file, the
+generated configuration, and the Hermes configuration. The Qdrant volume is
+disposable: it is rebuilt from Markdown.
+
+## 6. Restore and rollback (planned — milestone 3)
+
+```text
+hermes-bdc-memory restore <archive>     # restores files, never deletes notes
+hermes-bdc-memory rollback <timestamp>  # returns to the recorded pre-apply state
+```
+
+Both must be rehearsed on a copy before they are used on a live system, and neither
+may erase note data that exists only in the live vault.
+
+## 7. Incident response
+
+| Symptom | First action |
+|---|---|
+| Retrieval returns nothing after install | `doctor`, then check the collection exists and the read key is the read-only key |
+| Badge/metadata stale in an agent answer | re-read the note path directly; the index may lag |
+| Ingestion loop | stop ingestion (do not delete the vault), inspect the registry tail |
+| Suspected credential leak | rotate both keys, invalidate the read key in Qdrant, restart the MCP server |
+
+## Log locations (planned)
+
+`<work_dir>/logs/` — one file per component, structured fields
+(`timestamp, level, event, note_id, message`), no note bodies and no credentials.
+Retention is configured, not infinite.

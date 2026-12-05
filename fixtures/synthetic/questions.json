@@ -1,0 +1,63 @@
+{
+  "SYNTHETIC": true,
+  "description": "Retrieval expectations for the synthetic corpus. Used by integration tests in later milestones and validated structurally in milestone 1.",
+  "corpus": "fixtures/synthetic/corpus",
+  "cases": [
+    {
+      "id": "q-001",
+      "lang": "fr",
+      "question": "Quelle est la longueur totale de la flute Mireille ?",
+      "expected_note": "note-001",
+      "expect_answer": true,
+      "expected_terms": ["412 mm"]
+    },
+    {
+      "id": "q-002",
+      "lang": "en",
+      "question": "What soil temperature was recorded in bed A?",
+      "expected_note": "note-002",
+      "expect_answer": true,
+      "expected_terms": ["18.4"]
+    },
+    {
+      "id": "q-003",
+      "lang": "de",
+      "question": "Ab welchem Bestand wird ein Artikel nachgefuellt?",
+      "expected_note": "note-003",
+      "expect_answer": true,
+      "expected_terms": ["15 Prozent"]
+    },
+    {
+      "id": "q-004",
+      "lang": "es",
+      "question": "Cuantos gramos de levadura fresca lleva la receta?",
+      "expected_note": "note-004",
+      "expect_answer": true,
+      "expected_terms": ["7 g"]
+    },
+    {
+      "id": "q-005",
+      "lang": "it",
+      "question": "Qual e la capacita della borraccia da portare?",
+      "expected_note": "note-005",
+      "expect_answer": true,
+      "expected_terms": ["750 ml"]
+    },
+    {
+      "id": "q-006",
+      "lang": "fr",
+      "question": "Quel est le taux de cotisation sociale pour un auto-entrepreneur ?",
+      "expected_note": null,
+      "expect_answer": false,
+      "expected_terms": []
+    },
+    {
+      "id": "q-007",
+      "lang": "en",
+      "question": "What dosage of the antibiotic is prescribed for children?",
+      "expected_note": null,
+      "expect_answer": false,
+      "expected_terms": []
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+id_rsa*
+*.p12
+secrets/
+
+# --- Local configuration / state produced by the tool ---
+config.local.toml
+config.toml
+tests/private_markers.local.txt
+.state/
+state/
+logs/
+*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv*/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Editors / OS ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
