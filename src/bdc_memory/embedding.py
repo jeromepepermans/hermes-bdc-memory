@@ -44,13 +44,21 @@ STOPWORDS = frozenset(
 )
 
 
+# French elisions left behind by tokenisation: "qu'on" -> "qu", "l'écriture" -> "l".
+ELISIONS = frozenset({"qu", "l", "d", "s", "n", "j", "m", "t", "c", "y", "on", "ne", "pas", "lit"})
+
+
 def content_tokens(text: str) -> list[str]:
     """Tokens that carry evidence: no function words, no one-letter elisions.
 
     ``d'un`` and ``l'écriture`` leave a stray ``d``/``l`` behind; a single letter is
     never evidence, and letting it score makes an unrelated question match a note.
     """
-    return [token for token in tokenize(text) if len(token) > 1 and token not in STOPWORDS]
+    return [
+        token
+        for token in tokenize(text)
+        if len(token) > 1 and token not in STOPWORDS and token not in ELISIONS
+    ]
 
 
 def normalise(text: str) -> str:

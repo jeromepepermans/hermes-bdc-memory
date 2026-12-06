@@ -137,7 +137,13 @@ def _load_questions(path: Path | None) -> list[dict[str, Any]]:
 def _mcp_probe(cfg: Config, cases: list[dict[str, Any]]) -> tuple[bool, str]:
     listed = mcp_server.handle(cfg, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = {tool["name"] for tool in (listed or {}).get("result", {}).get("tools", [])}
-    if names != {"search_memory", "get_note", "list_sources", "memory_status"}:
+    if names != {
+        "search_memory",
+        "search_memory_hybrid",
+        "get_note",
+        "list_sources",
+        "memory_status",
+    }:
         return False, f"unexpected tool list: {sorted(names)}"
     query = cases[0]["question"] if cases else "note"
     response = mcp_server.handle(

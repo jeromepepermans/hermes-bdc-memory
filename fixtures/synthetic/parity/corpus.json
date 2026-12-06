@@ -49,7 +49,7 @@
     {
       "id": "fr-synonym",
       "lang": "fr",
-      "query": "Comment éviter qu'un document soit lu avant d'être complet ?",
+      "query": "Comment s'assurer qu'on ne lit jamais un enregistrement à moitié terminé ?",
       "expect_note": "note-atomic-7",
       "expect_lexical": false,
       "expect_dense": true

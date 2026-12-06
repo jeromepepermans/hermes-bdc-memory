@@ -48,11 +48,6 @@ def test_lexical_path_finds_a_direct_question():
     assert hits and hits[0][0] == QUERIES["fr-direct"]["expect_note"]
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="open finding: BM25 still scores one synonym query; the corpus needs a harder "
-    "paraphrasis (or the tokeniser a stemming pass) before this can be asserted",
-)
 def test_lexical_path_fails_on_the_synonym_queries_by_design():
     index = _index()
     for case_id in ("fr-synonym", "en-synonym"):
