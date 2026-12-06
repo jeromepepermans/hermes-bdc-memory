@@ -1,0 +1,94 @@
+{
+  "synthetic": true,
+  "description": "Contrastive FR/EN corpus: synonym queries with no lexical overlap, exact references, metadata filter, and questions the corpus cannot answer.",
+  "notes": [
+    {
+      "id": "note-atomic-7",
+      "lang": "fr",
+      "project": "stockage",
+      "title": "Écriture atomique d'un fichier",
+      "text": "Écrire dans un fichier temporaire puis le renommer garantit qu'aucun lecteur ne voit un contenu partiel. Le renommage est atomique sur un même système de fichiers."
+    },
+    {
+      "id": "note-fuel-2",
+      "lang": "en",
+      "project": "transport",
+      "title": "Fuel price change",
+      "text": "Fuel prices rose by six cents in March. The fleet budget was adjusted accordingly."
+    },
+    {
+      "id": "note-soil-4",
+      "lang": "en",
+      "project": "garden",
+      "title": "Bed A soil temperature",
+      "text": "Bed A recorded 18.4 degrees at eight in the morning, with 62 percent humidity."
+    },
+    {
+      "id": "note-pain-9",
+      "lang": "fr",
+      "project": "boulangerie",
+      "title": "Levain et pousse lente",
+      "text": "Le levain travaille quatre heures à vingt et un degrés, puis la pâte repose quarante-cinq minutes."
+    },
+    {
+      "id": "note-flute-3",
+      "lang": "fr",
+      "project": "atelier",
+      "title": "Mesure de la flûte",
+      "text": "La flûte mesure 412 millimètres et le trou principal est percé à 187 millimètres du bord."
+    },
+    {
+      "id": "note-ticket-1159",
+      "lang": "fr",
+      "project": "support",
+      "title": "Incident C1159",
+      "text": "C1159 : la collecte s'arrêtait silencieusement après un changement de thème. Corrigé par un garde-fou sur le nombre d'éléments."
+    }
+  ],
+  "queries": [
+    {
+      "id": "fr-synonym",
+      "lang": "fr",
+      "query": "Comment s'assurer qu'on ne lit jamais un enregistrement à moitié terminé ?",
+      "expect_note": "note-atomic-7",
+      "expect_lexical": false,
+      "expect_dense": true
+    },
+    {
+      "id": "en-synonym",
+      "lang": "en",
+      "query": "How can I prevent someone from reading a file before it is complete?",
+      "expect_note": "note-atomic-7",
+      "expect_lexical": false,
+      "expect_dense": true
+    },
+    {
+      "id": "exact-ref",
+      "lang": "fr",
+      "query": "Que s'est-il passé dans C1159 ?",
+      "expect_note": "note-ticket-1159",
+      "expect_exact": true
+    },
+    {
+      "id": "fr-direct",
+      "lang": "fr",
+      "query": "Quelle est la longueur de la flûte ?",
+      "expect_note": "note-flute-3",
+      "expect_lexical": true
+    },
+    {
+      "id": "absent-tax",
+      "lang": "fr",
+      "query": "Quel est le taux de cotisation sociale d'un auto-entrepreneur ?",
+      "expect_note": null,
+      "expect_absent": true
+    },
+    {
+      "id": "absent-med",
+      "lang": "en",
+      "query": "What paediatric dose of amoxicillin is recommended?",
+      "expect_note": null,
+      "expect_absent": true
+    }
+  ]
+}

@@ -388,7 +388,35 @@ No guarantee is implied by any of these numbers.
   [docs/scrib-intake.md](docs/scrib-intake.md); a correct reference producer is
   `scripts/scrib_producer.py`.
 
+
+## Hybrid retrieval (0.4.0)
+
+A second, **separate** index adds E5 dense vectors to the lexical path. Nothing in the
+0.3.0 index or registry is rewritten, so you can compare the two and remove the dense
+one at any time.
+
+```bash
+pip install ".[e5]"
+python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5    # pinned revision + sha256
+export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory search "a question" --config <cfg> --hybrid
+```
+
+Measured on the synthetic parity corpus (6 notes, 7 chunks, 10 repetitions per query):
+
+| strategy | top-1 | abstention | p50 ms | p95 ms |
+|---|---|---|---|---|
+| lexical | 0.50 | 0.50 | 4.4 | 5.3 |
+| BM25 | 0.50 | 1.00 | 0.05 | 0.16 |
+| E5 | 0.75 | 1.00 | 15.3 | 35.4 |
+| hybrid | 0.75 | 1.00 | 15.9 | 22.8 |
+
+Hybrid is not yet proven better than dense alone on six notes; what it does prove is the
+plumbing, the per-chunk fusion and abstention. Method and limits:
+[docs/benchmark-hybrid.md](docs/benchmark-hybrid.md).
+
 ## Contributing
+
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Fixtures are synthetic and multilingual by
 rule; CI runs lint, unit/integration tests and a secret scan over the whole history.

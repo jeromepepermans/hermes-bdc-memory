@@ -38,7 +38,13 @@ def test_tools_list_is_read_only(corpus_env):
     env, _stub, cfg = corpus_env
     response = mcp_server.handle(cfg, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = {tool["name"] for tool in response["result"]["tools"]}
-    assert names == {"search_memory", "get_note", "list_sources", "memory_status"}
+    assert names == {
+        "search_memory",
+        "search_memory_hybrid",
+        "get_note",
+        "list_sources",
+        "memory_status",
+    }
     for tool in response["result"]["tools"]:
         assert tool["inputSchema"]["type"] == "object"
 

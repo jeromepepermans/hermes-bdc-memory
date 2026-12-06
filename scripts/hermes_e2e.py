@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from bdc_memory import ingest, qdrant, registry  # noqa: E402
+from bdc_memory import ingest, qdrant, registry, retrieval, search  # noqa: E402
 from bdc_memory.config import load  # noqa: E402
 
 WRITE_ENV = "BDC_E2E_WRITE_KEY"
@@ -262,9 +262,13 @@ def main(argv: list[str] | None = None) -> int:
         write_hermes_config(home, port)
         env = hermes_env(home)
 
+        # The wrapper must work whatever interpreter runs the driver: point PYTHONPATH at
+        # the checkout so `python -m bdc_memory` resolves even in a bare venv.
         wrapper = root / "bdc-mcp.sh"
         wrapper.write_text(
-            "#!/bin/sh\nexec " + sys.executable + " -m bdc_memory mcp --config " + str(config_path) + "\n",
+            "#!/bin/sh\n"
+            f"export PYTHONPATH={REPO_ROOT / 'src'}:${{PYTHONPATH:-}}\n"
+            f"exec {sys.executable} -m bdc_memory mcp --config {config_path}\n",
             encoding="utf-8",
         )
         wrapper.chmod(0o755)
@@ -295,7 +299,31 @@ def main(argv: list[str] | None = None) -> int:
                        "install with: pip install 'hermes-agent[mcp]==<pinned>'")
             return finish(report, args, 3)
 
-        # --- 2. two sessions, with a stack restart in between -----------------
+        # --- 2. the historical mode, untouched, then the distinct dense index -
+        historical = ingest.run(cfg)
+        # The first note is already indexed by the fresh-vault step, so this run is a
+        # no-op by design: what matters is that it reports no error and the registry exists.
+        report.add(
+            "historical:ingest",
+            not historical.errors and cfg.resolved(cfg.paths.registry).is_file(),
+            f"historical ingest: indexed {historical.indexed}, unchanged {historical.unchanged}, "
+            f"{len(historical.errors)} error(s)",
+        )
+        legacy_search = search.search(cfg, "Quelle est la longueur totale de la flute Mireille ?")
+        report.add(
+            "historical:search",
+            legacy_search.found and legacy_search.hits[0].note_id == "note-001",
+            "lexical search still answers on the historical index",
+        )
+
+        built = retrieval.build_e5_index(cfg)
+        report.add(
+            "hybrid:index",
+            built["collection"].endswith("_e5") and retrieval.e5_registry(cfg).is_file(),
+            f"{built['chunks']} chunk(s) embedded into {built['collection']} with {built['embedding']}",
+        )
+
+        # --- 3. two sessions, with a stack restart in between -----------------
         for index, note_id in enumerate(("note-001", "note-002"), start=1):
             if index == 2:
                 # A second note lands while the first session is over, then the whole
@@ -314,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
 
             question = {
                 "note-001": "Quelle est la longueur totale de la flute Mireille ?",
-                "note-002": "What soil temperature was recorded in bed A?",
+                "note-002": "hybrid: what soil temperature was recorded in bed A?",
             }[note_id]
             session = run(
                 [args.hermes, "-z", question, "--provider", "stub", "-m", MODEL, "--yolo"],
@@ -336,7 +364,20 @@ def main(argv: list[str] | None = None) -> int:
                 f"tool result carried {note_id} and a .md path" if note_id in output else output[-300:],
             )
 
-        # --- 3. cleanup -------------------------------------------------------
+        # --- 4. rollback of the dense index only -----------------------------
+        before = cfg.resolved(cfg.paths.registry).read_bytes()
+        dropped = retrieval.drop_e5_index(cfg)
+        after_search = search.search(cfg, "Quelle est la longueur totale de la flute Mireille ?")
+        report.add(
+            "rollback:historical-intact",
+            dropped["collection_deleted"]
+            and not retrieval.e5_registry(cfg).exists()
+            and cfg.resolved(cfg.paths.registry).read_bytes() == before
+            and after_search.found,
+            "dense index removed, historical registry byte-identical, lexical search still answers",
+        )
+
+        # --- 5. cleanup -------------------------------------------------------
         qdrant.client_for(cfg, "write")._request("DELETE", f"/collections/{collection}")
         client = qdrant.client_for(cfg, "read")
         report.add("cleanup:collection-removed", client.get_collection(collection) is None,

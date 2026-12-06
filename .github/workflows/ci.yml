@@ -119,11 +119,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install the project and a pinned Hermes Agent
+      - name: Cache the pinned E5 snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install the project, the dense extra and a pinned Hermes Agent
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[e5]"
           python -m pip install "hermes-agent[mcp]==0.15.2"
+      - name: Fetch and verify the E5 snapshot
+        run: python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: Install the published v0.3.0 (upgrade baseline)
+        run: |
+          python -m venv /tmp/v030
+          /tmp/v030/bin/pip -q install "git+https://github.com/jeromepepermans/hermes-bdc-memory@v0.3.0"
+          /tmp/v030/bin/hermes-bdc-memory --version
       - name: Wait for Qdrant
         run: |
           for attempt in $(seq 1 30); do
@@ -135,17 +147,100 @@ jobs:
           done
           echo "qdrant did not answer /healthz" >&2
           exit 1
-      - name: Hermes calls the memory tools (two sessions)
+      - name: Hermes calls the memory tools (two sessions, hybrid included)
         env:
           BDC_E2E_QDRANT_URL: http://127.0.0.1:6333
           BDC_E2E_WRITE_KEY: ci-synthetic-write-key
           BDC_E2E_READONLY_KEY: ci-synthetic-read-key
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
         run: python scripts/hermes_e2e.py --json | tee hermes-e2e.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hermes-e2e
           path: hermes-e2e.json
+          retention-days: 14
+
+  dense-e5:
+    name: dense E5 (pinned snapshot, must not skip)
+    runs-on: ubuntu-latest
+    # The previous matrix proved the repository, not the dense path: every e5 test was
+    # skipped. This job fetches the pinned snapshot, verifies both checksums, and fails
+    # if a single E5 test is skipped or if none ran.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache the pinned snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install project with the dense extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,e5]"
+      - name: Fetch and verify the snapshot
+        run: python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: E5 tests must run, not skip
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+        run: |
+          python -m pytest -m e5 -q -rs | tee e5.log
+          if grep -qE "[0-9]+ skipped" e5.log; then echo "an E5 test was skipped" >&2; exit 1; fi
+          grep -qE "[1-9][0-9]* passed" e5.log
+      - name: Per-path corpus (dense included)
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+        run: python -m pytest tests/test_parity_paths.py -q
+
+
+  migration:
+    name: migration from the published v0.3.0
+    runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.3
+        ports:
+          - 6333:6333
+        env:
+          QDRANT__SERVICE__API_KEY: ci-synthetic-write-key
+          QDRANT__SERVICE__READ_ONLY_API_KEY: ci-synthetic-read-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache the pinned E5 snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install and fetch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,e5]"
+          python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: Build the old index with the published tag, then upgrade and roll back
+        env:
+          BDC_MIGRATION: "1"
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+          QDRANT_URL: http://127.0.0.1:6333
+        run: python -m pytest tests/test_migration_v030.py -q
+      - name: Hybrid benchmark (synthetic, measured)
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
+          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
+        run: |
+          python scripts/benchmark_hybrid.py --config config.example.toml --repetitions 10 \
+            --out benchmark-hybrid.json
+          python -c "import json;d=json.load(open('benchmark-hybrid.json'));print({k:v['latency_ms'] for k,v in d['strategies'].items()})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-hybrid
+          path: benchmark-hybrid.json
           retention-days: 14
 
   quickstart:
