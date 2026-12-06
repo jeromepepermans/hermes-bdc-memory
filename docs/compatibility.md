@@ -13,6 +13,7 @@
 | Qdrant | existing instance answering `/healthz` | reference host |
 | Qdrant image | `qdrant/qdrant:v1.20.3` | CI job `integration-qdrant`, ephemeral runner (collection creation, read-only key denied on write, end-to-end ingest/search/verify, benchmark) |
 | MCP client | `mcp==2.3.0` (development dependency) | test suite, real stdio session against the shipped server |
+| Hermes Agent | `hermes-agent[mcp]==0.15.2` (pinned, CI only) | CI job `hermes-e2e`: `hermes mcp add`, two `hermes -z` sessions, deterministic stub model |
 
 CI matrix (`.github/workflows/ci.yml`): Python **3.11, 3.12, 3.13** on
 `ubuntu-latest`, lint + tests + full-history secret scan. Results are visible in the

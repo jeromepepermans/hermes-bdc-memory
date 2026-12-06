@@ -27,13 +27,13 @@ READ_KEY = "synthetic-read-key"
 class StubQdrant:
     """Threaded HTTP server bound to an ephemeral loopback port."""
 
-    def __init__(self, write_key: str = WRITE_KEY, read_key: str = READ_KEY) -> None:
+    def __init__(self, write_key: str = WRITE_KEY, read_key: str = READ_KEY, port: int = 0) -> None:
         self.write_key = write_key
         self.read_key = read_key
         self.collections: dict[str, dict[str, Any]] = {}
         self.points: dict[str, dict[int, dict[str, Any]]] = {}
         self.requests: list[tuple[str, str, int]] = []
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self))
+        self._server = ThreadingHTTPServer(("127.0.0.1", port), _make_handler(self))
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 

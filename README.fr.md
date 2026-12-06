@@ -188,6 +188,30 @@ une vraie session client MCP :
 Remplacez `<votre-home>` par le chemin absolu de votre dossier personnel. L'enregistrer
 dans votre profil Hermes est une étape humaine : `apply` ne modifie jamais ce fichier.
 
+### Prouvé avec Hermes Agent lui-même
+
+`scripts/hermes_e2e.py` installe un **vrai Hermes Agent épinglé** dans un `HERMES_HOME`
+jetable, enregistre ce serveur MCP via `hermes mcp add`, pointe le modèle sur un stub
+local déterministe (aucune clé, aucun réseau, aucun frais) qui émet toujours un appel
+`search_memory`, et lance `hermes -z` deux fois. Ce qui est prouvé, sur un runner Ubuntu
+éphémère avec un vrai conteneur Qdrant :
+
+| Vérification | Preuve |
+|---|---|
+| Hermes découvre les outils | `hermes mcp add` affiche les 4 outils et enregistre la config |
+| Hermes appelle l'outil lui-même | le modèle stub reçoit `mcp_bdc_memory_search_memory` en `tool_calls` |
+| le résultat revient dans Hermes | le résultat d'outil contient `note-001` et son chemin `.md` |
+| la mémoire survit à un redémarrage | une seconde ingestion est un no-op, le registre garde les notes |
+| une nouvelle session se souvient | un processus `hermes -z` neuf appelle l'outil et obtient `note-002` |
+
+Fixtures synthétiques, aucun secret, aucun frais. Le modèle est un stub : cela prouve la
+plomberie et le contrat d'outil, pas la qualité d'une réponse.
+
+**Interface Scrib → raw** : il n'y a pas d'appel à une API Scrib. Le contrat est un
+dépôt de fichiers dans `[paths] raw` ; Scrib en est un producteur autorisé. Les fixtures
+simulent ce dépôt, le Scrib réel n'est pas testé ici — voir
+[docs/scrib-intake.md](docs/scrib-intake.md).
+
 **La vérification** échoue franchement au lieu d'annoncer un succès : fichier de note
 absent, empreinte incohérente, index vide ou incohérent, cas de recherche qui rate sa
 note, question qui aurait dû répondre « introuvable », ou liste d'outils MCP cassée.

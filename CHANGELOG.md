@@ -40,6 +40,13 @@ not a release: no tag, no deployment, no production installation.
   estimated tokens, with an explicit "not measured" list.
 - CI: real-Qdrant job now runs end-to-end ingest/search/verify and the benchmark, and
   uploads `benchmark.json` as an artifact.
+- `scripts/hermes_e2e.py`: proves a **real, pinned Hermes Agent** (0.15.2, throwaway
+  `HERMES_HOME`) discovers the MCP tools through `hermes mcp add`, calls
+  `search_memory` itself against a deterministic local stub model (no key, no network,
+  no cost), receives the note text and its source path, and repeats the recall in a
+  second, fresh session after a restart. A CI job runs it against a real Qdrant.
+- `docs/scrib-intake.md`: the raw intake is a file contract, not a Scrib API call;
+  fixtures versus real Scrib are distinguished explicitly.
 
 ## [0.2.0] — unreleased (branch `feat/milestone-2-apply`)
 

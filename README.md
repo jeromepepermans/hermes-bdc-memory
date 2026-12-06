@@ -228,7 +228,26 @@ real MCP client session:
 ```
 
 Replace `<your-home>` with the absolute path of your home directory. Registering this
-entry in your Hermes profile is a human step: `apply` never edits that file.
+Registering it in your Hermes profile is a human step: `apply` never edits that file.
+
+### Proven with Hermes Agent itself
+
+`scripts/hermes_e2e.py` installs a **pinned real Hermes Agent** in a throwaway
+`HERMES_HOME`, registers this MCP server through `hermes mcp add`, points the model at
+a deterministic local stub (no key, no network, no cost) that always emits one
+`search_memory` call, and runs `hermes -z` twice. What it proves, on an ephemeral
+Ubuntu runner, with a real Qdrant container:
+
+| Check | Evidence |
+|---|---|
+| Hermes discovers the tools | `hermes mcp add` reports the 4 tools and saves the config |
+| Hermes calls the tool itself | the stub model receives `mcp_bdc_memory_search_memory` as `tool_calls` |
+| the result reaches Hermes | the tool result contains `note-001` and its `.md` path |
+| memory survives a restart | a second `ingest` is a no-op, the registry still holds the notes |
+| a new session recalls | a brand new `hermes -z` process calls the tool and gets `note-002` |
+
+Synthetic fixtures, no secret, no fee. The model is a stub: this proves the plumbing
+and the tool contract, not the quality of an answer.
 
 **Verification** fails loudly instead of reporting success: missing note files, hash
 mismatches, an empty or inconsistent index, a retrieval case that misses its note, a

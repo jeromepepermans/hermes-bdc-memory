@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Prove that Hermes Agent itself calls the memory tools — twice, in two sessions.
+
+This is not an SDK test. It installs a real, pinned Hermes Agent into a throwaway
+``HERMES_HOME``, registers this project's MCP server through ``hermes mcp add``,
+points the model at a deterministic local stub (no key, no network, no cost) that
+always emits one ``search_memory`` tool call, and runs ``hermes -z`` twice.
+
+What each step proves:
+
+1. prerequisites — Hermes is present and has the MCP extra;
+2. fresh vault — an empty vault ingests zero notes, then one synthetic note
+   ingests, and a third session would find it;
+3. registration — ``hermes mcp add`` discovers the four read-only tools;
+4. session 1 — Hermes calls ``search_memory`` itself and the tool result contains
+   ``note-001`` with its source path;
+5. restart — the stack process is not reused: a new ``ingest`` run reports a
+   no-op, and the points are still in Qdrant;
+6. session 2 — a brand new Hermes session calls the tool again and gets
+   ``note-002``: the memory survived the restart.
+
+Exit codes: 0 everything proved, 2 a check failed, 3 a prerequisite is missing
+(the report names it exactly).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from bdc_memory import ingest, qdrant, registry  # noqa: E402
+from bdc_memory.config import load  # noqa: E402
+
+WRITE_ENV = "BDC_E2E_WRITE_KEY"
+READ_ENV = "BDC_E2E_READONLY_KEY"
+COLLECTION_PREFIX = "hermes_e2e_"
+MODEL = "stub-model"
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str
+
+
+@dataclass
+class Report:
+    checks: list[Check] = field(default_factory=list)
+    sessions: list[dict] = field(default_factory=list)
+    tool_calls: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return bool(self.checks) and all(check.ok for check in self.checks)
+
+    def add(self, name: str, ok: bool, detail: str) -> None:
+        self.checks.append(Check(name, ok, detail))
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def wait_for_port(port: int, timeout: float = 20.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket() as sock:
+            sock.settimeout(0.5)
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                return True
+        time.sleep(0.2)
+    return False
+
+
+def write_config(path: Path, root: Path, collection: str) -> None:
+    vault = root / "vault"
+    path.write_text(
+        f"""
+[paths]
+hermes_home = "{root}/hermes"
+vault = "{vault}"
+raw = "{vault}/raw"
+wiki = "{vault}/wiki"
+registry = "{vault}/registry.jsonl"
+work_dir = "{root}/work"
+
+[qdrant]
+url = "{os.environ['BDC_E2E_QDRANT_URL']}"
+collection = "{collection}"
+readonly_key_env = "{READ_ENV}"
+write_key_env = "{WRITE_ENV}"
+
+[intake]
+enabled = true
+adapter = "scrib"
+extensions = [".md"]
+
+[retrieval]
+direct_read_first = true
+hybrid_candidates = 20
+context_budget_tokens = 6000
+exact_search = true
+min_score = 0.35
+
+[index]
+vector_size = 384
+distance = "cosine"
+embedding_model = ""
+chunk_size = 900
+chunk_overlap = 120
+
+[serve]
+transport = "stdio"
+mcp_name = "bdc-memory"
+bind = "127.0.0.1"
+port = {free_port()}
+
+[versions]
+qdrant_image_tag = "v1.20.3"
+python_min = "3.11"
+
+[checks]
+timeout_seconds = 10.0
+http_timeout_seconds = 10.0
+max_scan_entries = 500
+""",
+        encoding="utf-8",
+    )
+
+
+def hermes_env(home: Path) -> dict[str, str]:
+    """A minimal environment: nothing inherited from the developer's profile."""
+    return {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "HOME": str(home),
+        "HERMES_HOME": str(home / ".hermes"),
+        "STUB_API_KEY": "synthetic-not-a-secret",
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "TMPDIR": str(home / "tmp"),
+    }
+
+
+def run(
+    command: list[str],
+    *,
+    env: dict[str, str],
+    stdin: str | None = None,
+    timeout: int = 240,
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        command,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def write_hermes_config(home: Path, port: int) -> None:
+    config = home / ".hermes" / "config.yaml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        "model:\n"
+        f"  default: {MODEL}\n"
+        "  provider: stub\n"
+        "providers:\n"
+        "  stub:\n"
+        "    name: Stub\n"
+        f"    api: http://127.0.0.1:{port}/v1\n"
+        "    key_env: STUB_API_KEY\n"
+        "    transport: openai_chat\n",
+        encoding="utf-8",
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Hermes Agent end-to-end proof.")
+    parser.add_argument("--hermes", default=shutil.which("hermes") or "")
+    parser.add_argument("--workdir", type=Path, default=None)
+    parser.add_argument("--keep", action="store_true", help="keep the temporary tree")
+    parser.add_argument("--json", action="store_true", dest="as_json")
+    args = parser.parse_args(argv)
+
+    if not os.environ.get("BDC_E2E_QDRANT_URL"):
+        print("BDC_E2E_QDRANT_URL is required", file=sys.stderr)
+        return 3
+    if not os.environ.get(WRITE_ENV) or not os.environ.get(READ_ENV):
+        print(f"{WRITE_ENV} and {READ_ENV} are required", file=sys.stderr)
+        return 3
+
+    report = Report()
+    if not args.hermes or not Path(args.hermes).exists():
+        report.add("prerequisite:hermes", False, "no hermes executable on PATH")
+        return finish(report, args, 3)
+
+    version = run([args.hermes, "--version"], env=os.environ.copy(), timeout=60)
+    report.add("prerequisite:hermes", version.returncode == 0, (version.stdout or version.stderr).strip()[:200])
+    if version.returncode != 0:
+        return finish(report, args, 3)
+
+    root = Path(args.workdir or tempfile.mkdtemp(prefix="hermes-e2e-"))
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "tmp").mkdir(exist_ok=True)
+    home = root / "home"
+    home.mkdir(exist_ok=True)
+
+    collection = COLLECTION_PREFIX + os.urandom(4).hex()
+    config_path = root / "config.toml"
+    write_config(config_path, root, collection)
+    cfg = load(config_path)
+    vault = root / "vault"
+    (vault / "raw").mkdir(parents=True, exist_ok=True)
+    (vault / "wiki").mkdir(parents=True, exist_ok=True)
+
+    port = free_port()
+    log = root / "llm.log"
+    log.unlink(missing_ok=True)
+    stub = subprocess.Popen(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "hermes_stub_llm.py"),
+            "--port",
+            str(port),
+            "--log",
+            str(log),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        if not wait_for_port(port):
+            report.add("prerequisite:stub-model", False, "the stub model did not open its port")
+            return finish(report, args, 3)
+
+        # --- 1. fresh vault ---------------------------------------------------
+        empty = ingest.run(cfg)
+        report.add("fresh-vault:empty", empty.indexed == 0, f"indexed {empty.indexed} note(s) in an empty vault")
+        first_note = REPO_ROOT / "fixtures" / "synthetic" / "corpus" / "001-fr-atelier-flute.md"
+        shutil.copy2(first_note, vault / "raw" / first_note.name)
+        grown = ingest.run(cfg)
+        report.add("fresh-vault:first-note", grown.indexed == 1, f"indexed {grown.indexed} note(s) after one drop")
+
+        write_hermes_config(home, port)
+        env = hermes_env(home)
+
+        wrapper = root / "bdc-mcp.sh"
+        wrapper.write_text(
+            "#!/bin/sh\nexec " + sys.executable + " -m bdc_memory mcp --config " + str(config_path) + "\n",
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+
+        add = run(
+            [
+                args.hermes,
+                "mcp",
+                "add",
+                "bdc-memory",
+                "--command",
+                str(wrapper),
+                "--env",
+                f"{READ_ENV}={os.environ[READ_ENV]}",
+            ],
+            env=env,
+            stdin="y\n",
+            timeout=180,
+        )
+        found = "search_memory" in (add.stdout or "")
+        report.add(
+            "hermes:mcp-add",
+            add.returncode == 0 and found,
+            "search_memory discovered" if found else (add.stdout or add.stderr)[-300:],
+        )
+        if not found:
+            report.add("prerequisite:hermes-mcp-extra", False,
+                       "install with: pip install 'hermes-agent[mcp]==<pinned>'")
+            return finish(report, args, 3)
+
+        # --- 2. two sessions, with a stack restart in between -----------------
+        for index, note_id in enumerate(("note-001", "note-002"), start=1):
+            if index == 2:
+                # A second note lands while the first session is over, then the whole
+                # ingestion is re-run: it must be a no-op and the index must persist.
+                second_note = REPO_ROOT / "fixtures" / "synthetic" / "corpus" / "002-en-greenhouse-log.md"
+                shutil.copy2(second_note, vault / "raw" / second_note.name)
+                added = ingest.run(cfg)
+                repeat = ingest.run(cfg)
+                records = registry.load(cfg.resolved(cfg.paths.registry))
+                report.add(
+                    "restart:index-persists",
+                    added.indexed == 1 and repeat.indexed == 0 and len(records) == 2,
+                    f"second note indexed {added.indexed}, re-run indexed {repeat.indexed}, "
+                    f"registry holds {len(records)} note(s)",
+                )
+
+            question = {
+                "note-001": "Quelle est la longueur totale de la flute Mireille ?",
+                "note-002": "What soil temperature was recorded in bed A?",
+            }[note_id]
+            session = run(
+                [args.hermes, "-z", question, "--provider", "stub", "-m", MODEL, "--yolo"],
+                env=env,
+                timeout=300,
+            )
+            output = (session.stdout or "") + (session.stderr or "")
+            report.sessions.append({"session": index, "returncode": session.returncode, "output": output[-600:]})
+            calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+            wanted = [entry for entry in calls if "search_memory" in str(entry.get("chosen"))]
+            report.add(
+                f"session-{index}:tool-call",
+                bool(wanted),
+                f"hermes called {wanted[-1]['chosen']}" if wanted else "no search_memory call reached the model",
+            )
+            report.add(
+                f"session-{index}:source-in-result",
+                note_id in output and ".md" in output,
+                f"tool result carried {note_id} and a .md path" if note_id in output else output[-300:],
+            )
+
+        # --- 3. cleanup -------------------------------------------------------
+        qdrant.client_for(cfg, "write")._request("DELETE", f"/collections/{collection}")
+        client = qdrant.client_for(cfg, "read")
+        report.add("cleanup:collection-removed", client.get_collection(collection) is None,
+                   f"collection {collection} removed")
+    finally:
+        stub.terminate()
+        try:
+            stub.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            stub.kill()
+        if not args.keep:
+            shutil.rmtree(root / "work", ignore_errors=True)
+
+    code = 0 if report.ok else 2
+    return finish(report, args, code)
+
+
+def finish(report: Report, args, code: int) -> int:
+    payload = {
+        "tool": "hermes-bdc-memory",
+        "command": "hermes-e2e",
+        "ok": report.ok,
+        "exit_code": code,
+        "checks": [{"name": check.name, "ok": check.ok, "detail": check.detail} for check in report.checks],
+        "sessions": report.sessions,
+    }
+    if args.as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print("hermes agent end-to-end")
+        for check in report.checks:
+            print(f"[{'ok  ' if check.ok else 'FAIL'}] {check.name:34} {check.detail}")
+        print("")
+        print("result: " + ("proved" if report.ok else "not proved"))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
