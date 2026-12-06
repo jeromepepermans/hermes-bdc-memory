@@ -14,5 +14,9 @@
     "Both files are LFS objects: the sha256 below is the Hugging Face LFS oid, verified after download.",
     "Quantised model is 118 MB; it runs on CPU with onnxruntime, no torch, no network at runtime.",
     "E5 requires the 'query: ' and 'passage: ' prefixes; the wrapper applies them."
-  ]
+  ],
+  "remote": {
+    "model_quantized.onnx": "onnx/model_quantized.onnx",
+    "tokenizer.json": "tokenizer.json"
+  }
 }

@@ -38,6 +38,7 @@ class ModelManifest:
     base_revision: str
     dimensions: int
     files: dict[str, str]
+    remote: dict[str, str]
 
     @classmethod
     def load(cls, path: Path) -> ModelManifest:
@@ -50,6 +51,7 @@ class ModelManifest:
             base_revision=data["base_revision"],
             dimensions=int(data["dimensions"]),
             files=dict(data["files"]),
+            remote=dict(data.get("remote") or {name: name for name in data["files"]}),
         )
 
 

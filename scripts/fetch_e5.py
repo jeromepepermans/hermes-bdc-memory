@@ -33,7 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     args.into.mkdir(parents=True, exist_ok=True)
     for name, expected in manifest.files.items():
         target = args.into / name
-        url = f"https://huggingface.co/{manifest.repository}/resolve/{manifest.revision}/{name}"
+        remote = manifest.remote.get(name, name)
+        url = f"https://huggingface.co/{manifest.repository}/resolve/{manifest.revision}/{remote}"
         if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
             print(f"ok (cached) {name}")
             continue
