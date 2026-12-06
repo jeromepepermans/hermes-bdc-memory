@@ -36,6 +36,7 @@ MAX_RUNS = 20 # keep the manifest small: it is rewritten on every apply
 CREATE = "create"
 UPDATE = "update"
 SKIP = "skip"
+ADOPT = "adopt"
 REFUSE = "refuse"
 
 
@@ -133,6 +134,11 @@ def decide(path: Path, desired_text: str, manifest: dict[str, Any] | None) -> tu
 
     entry = record(manifest or {}, str(path))
     if entry is None:
+        if current == desired_text:
+            # Crash recovery: apply wrote the file but died before saving the manifest.
+            # Recording ownership without writing anything is safe, and refusing here
+            # would leave the host permanently unmanageable.
+            return ADOPT, "identical to the desired content; adopted without writing"
         return REFUSE, f"{path} exists and was not created by {TOOL}"
     current_hash = sha256_text(current)
     if current_hash != entry.get("sha256"):

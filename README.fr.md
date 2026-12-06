@@ -210,6 +210,7 @@ d'entrée, qualité et exactitude des citations, corpus et versions — sans gar
 | `apply` → `[refuse] ... was modified outside apply` | vous avez édité un fichier généré ; relancez `plan`, reportez le changement dans la configuration, ou restaurez la sauvegarde |
 | `apply` → `[refuse] ... digest does not match` | l'hôte ou la configuration a changé depuis l'approbation ; relisez `plan` |
 | `apply` → `[defer] collection: vector_size is 0` | normal : le modèle d'embedding n'est pas encore épinglé |
+| `apply` → `[adopt]` | un fichier écrit par apply existe mais le manifeste a été perdu ; le contenu identique est adopté, rien n'est réécrit |
 
 ## Contribution
 

@@ -59,6 +59,15 @@ def test_decide_matrix(tmp_path):
     assert state.decide(target, "desired", manifest)[0] == state.REFUSE
 
 
+def test_an_identical_foreign_file_is_adopted_not_refused(tmp_path):
+    target = tmp_path / "adopt" / "config.toml"
+    target.parent.mkdir()
+    target.write_text("desired\n", encoding="utf-8")
+    action, reason = state.decide(target, "desired\n", None)
+    assert action == state.ADOPT
+    assert "without writing" in reason
+
+
 def test_backup_copies_bytes_and_records_them(synthetic_env, tmp_path):
     first = tmp_path / "one.toml"
     second = tmp_path / "two.toml"

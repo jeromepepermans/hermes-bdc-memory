@@ -36,6 +36,9 @@ ingestion, no retrieval, no `verify`/`restore`/`rollback`, no published benchmar
 - CI: `integration-qdrant` job — ephemeral `qdrant/qdrant:v1.20.3` container, collection
   creation and read-only key denial, no production host involved.
 - Exit code `3` (refused by a safety rule) and `4` (partial) documented and tested.
+- Crash recovery: a file whose content is exactly the desired one is *adopted* (ownership
+  recorded, nothing written), so a crash between the write and the manifest save cannot
+  wedge the host. A file with different content is still refused.
 
 ### Changed
 - `plan`: the collection component becomes creatable once `[index] vector_size` is

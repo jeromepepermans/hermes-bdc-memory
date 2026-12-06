@@ -80,6 +80,38 @@ def test_a_file_edited_after_apply_is_refused(synthetic_env):
     assert cfg.config_target.read_bytes() == edited
 
 
+def test_apply_recovers_when_the_manifest_was_lost_after_a_write(synthetic_env):
+    """A crash between the file write and the manifest save must not wedge the host."""
+    cfg = _cfg_with_stack(synthetic_env)
+    assert apply_mod.run(cfg).status == "applied"
+    work = cfg.resolved(cfg.paths.work_dir)
+    state.manifest_path(work).unlink()
+    content = cfg.config_target.read_bytes()
+    mtime = cfg.config_target.stat().st_mtime_ns
+
+    recovered = apply_mod.run(cfg)
+    assert recovered.exit_code == 0, recovered.refusals
+    assert recovered.refusals == []
+    assert str(cfg.config_target) in recovered.adopted
+    assert cfg.config_target.read_bytes() == content
+    assert cfg.config_target.stat().st_mtime_ns == mtime
+    reloaded = state.load(work)
+    assert reloaded is not None
+    assert str(cfg.config_target) in reloaded["files"]
+
+
+def test_a_hand_edited_file_is_still_refused_after_manifest_loss(synthetic_env):
+    cfg = _cfg_with_stack(synthetic_env)
+    assert apply_mod.run(cfg).status == "applied"
+    work = cfg.resolved(cfg.paths.work_dir)
+    state.manifest_path(work).unlink()
+    cfg.config_target.write_text("# edited by hand\n", encoding="utf-8")
+
+    refused = apply_mod.run(cfg)
+    assert refused.exit_code == 3
+    assert any("not created by" in refusal for refusal in refused.refusals)
+
+
 def test_stale_approval_digest_is_refused(synthetic_env):
     cfg = _cfg_with_stack(synthetic_env)
     outcome = apply_mod.run(cfg, approve="sha256:" + "0" * 64)

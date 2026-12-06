@@ -50,7 +50,8 @@ class CollectionState:
 @dataclass(frozen=True)
 class Client:
     url: str
-    api_key: str | None = None
+    # repr=False: a dataclass repr would print the key into logs and tracebacks.
+    api_key: str | None = field(default=None, repr=False)
     timeout: float = 5.0
 
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, Any]:

@@ -58,6 +58,12 @@ def test_unreachable_server_raises_unavailable():
         client.get_collection("notes")
 
 
+def test_the_client_repr_never_leaks_the_key():
+    client = qdrant.Client("http://127.0.0.1:6333", "synthetic-secret-value")
+    assert "synthetic-secret-value" not in repr(client)
+    assert "synthetic-secret-value" not in str(client)
+
+
 def test_client_for_uses_distinct_variables(synthetic_env, monkeypatch):
     cfg = synthetic_env.cfg
     monkeypatch.setenv(cfg.qdrant.write_key_env, "write-value")

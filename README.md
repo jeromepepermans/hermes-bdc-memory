@@ -253,6 +253,7 @@ quality/citation accuracy, corpus and versions — with no guarantees implied.
 | `apply` → `[refuse] ... was modified outside apply` | you edited a generated file; re-run `plan`, adopt the change in the configuration, or restore the backup |
 | `apply` → `[refuse] ... digest does not match` | the host state or the configuration changed since you approved; re-read `plan` |
 | `apply` → `[defer] collection: vector_size is 0` | expected: the embedding model is not pinned yet |
+| `apply` → `[adopt]` | a file apply had written exists but the manifest was lost; identical content is adopted, nothing is rewritten |
 
 ## Contributing
 

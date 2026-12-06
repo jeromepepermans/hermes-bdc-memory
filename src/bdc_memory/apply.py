@@ -62,6 +62,7 @@ class Outcome:
     digest: str = ""
     created: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
+    adopted: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     refusals: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -84,6 +85,7 @@ class Outcome:
             "digest": self.digest,
             "created": self.created,
             "updated": self.updated,
+            "adopted": self.adopted,
             "skipped": self.skipped,
             "refusals": self.refusals,
             "errors": self.errors,
@@ -167,6 +169,9 @@ def run(
             outcome.created.append(str(path))
         elif action == state.UPDATE:
             outcome.updated.append(str(path))
+        elif action == state.ADOPT:
+            outcome.adopted.append(str(path))
+            outcome.skipped.append(str(path))
         else:
             outcome.skipped.append(str(path))
 
@@ -180,7 +185,14 @@ def run(
         return outcome
 
     # ---- no-op fast path: nothing to write, nothing to create ----
-    if not outcome.created and not outcome.updated and not missing_dirs and collection_plan is None:
+    if (
+        not outcome.created
+        and not outcome.updated
+        and not outcome.adopted
+        and not missing_dirs
+        and collection_plan is None
+        and manifest is not None
+    ):
         outcome.status = "no-op"
         outcome.exit_code = OK
         return outcome
@@ -332,6 +344,8 @@ def render_text(outcome: Outcome) -> str:
         lines.append(f"[create] {path}")
     for path in outcome.updated:
         lines.append(f"[update] {path}")
+    for path in outcome.adopted:
+        lines.append(f"[adopt ] {path}")
     for path in outcome.skipped:
         lines.append(f"[skip  ] {path}")
     if outcome.backup:
