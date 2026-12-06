@@ -41,6 +41,17 @@ This project makes memory a first-class, self-hosted component:
 - Not a sync service: it never imports from a private deployment or a third-party vault.
 - Not a general RAG framework: it is one opinionated, reproducible stack.
 
+### Scope: retrieval, not generation
+
+This repository **retrieves and cites; Hermes generates the answer**. The tools return
+note text with its source path, and the model does what it wants with it — v0.3.0 does
+not call any language model itself.
+
+Retrieval in v0.3.0 is lexical: `hashing-v1` is a local, deterministic vectoriser over
+words, not a neural embedding, so its recall says nothing about a trained model. And the
+raw intake is a file contract — a real Scrib job has not been tested here
+([docs/scrib-intake.md](docs/scrib-intake.md)).
+
 ## Architecture
 
 ```mermaid
@@ -283,14 +294,34 @@ warning.
 
 ## Backup and rollback
 
-Since 0.2.0, `apply` copies every file it is about to change into
-`<work_dir>/backup/<UTC timestamp>/files/` and records the source paths, hashes and the
-reason in `pre-state.json`. The ten most recent backups are kept.
+Two different things, and it matters which one you rely on.
 
-`restore` and `rollback` themselves are milestone 3, together with a rehearsed restore
-that never erases note data. Until then a backup is restored by copying the files back
-and restarting nothing. The procedure a human follows to approve an interruption is in
-[docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+**Generated files — covered.** `apply` copies every file it is about to change (the
+generated configuration, the compose file) into `<work_dir>/backup/<UTC timestamp>/files/`
+and records the source paths, hashes and the reason in `pre-state.json`. The ten most
+recent are kept. `restore <dir>` and `rollback` (most recent) put those bytes back; both
+refuse a file that changed since `apply`, refuse when no manifest proves the current file
+is ours, and never delete anything. A backup copied to another disk still restores: its
+files are found by name under `files/`.
+
+**The vault — not covered.** Notes in `vault/raw` and `vault/wiki` are not part of that
+backup, and nothing here backs them up automatically. Keep them in git, or in your own
+`restic`/`rsync` job: that is the operator's decision, and `apply` never touches `vault/`.
+
+**Recovering notes from your own backup.** Restore `vault/raw` with your tool of choice,
+then rebuild everything derived from it:
+
+```bash
+hermes-bdc-memory ingest --config <cfg>   # rewrites wiki, registry and points
+hermes-bdc-memory verify --config <cfg>   # must exit 0
+```
+
+The wiki, the registry and the Qdrant collection are derived: deleting them loses nothing
+that `raw/` does not hold. There is no automated end-to-end backup of notes plus index —
+a deliberate gap, listed in the release notes.
+
+Interruption approval: [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+Operator runbook: [docs/production-guide.md](docs/production-guide.md).
 
 ## Compatibility
 

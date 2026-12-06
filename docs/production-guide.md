@@ -58,6 +58,11 @@ A backup copied to another disk still restores: its files are resolved by name u
 `files/`, not by the absolute path recorded on the machine that made it. Restore is
 byte-faithful, so restore into the same layout (a re-install), not into a different
 prefix.
+
+This backup covers the files `apply` generated. The vault is separate: restore
+`vault/raw` with your own tool, then `ingest` rebuilds the wiki, the registry and the
+collection, and `verify` proves the retrieval works again. No automated backup of notes
+plus index exists.
 Notes are not part of this backup: they live in `vault/`, which belongs in git or your
 own backup tool — `apply` does not manage them.
 
@@ -140,7 +145,12 @@ La restauration recopie les octets enregistrés. Elle refuse un fichier modifié
 Elle n'efface jamais. Une sauvegarde copiée sur un autre disque reste restaurable : ses
 fichiers sont retrouvés par leur nom sous `files/`, pas par le chemin absolu enregistré
 sur la machine d'origine. La restauration est fidèle aux octets : restaurez dans la même
-arborescence (une réinstallation), pas dans un préfixe différent. Les notes ne font pas partie de cette sauvegarde : elles vivent
+arborescence (une réinstallation), pas dans un préfixe différent.
+
+Cette sauvegarde couvre les fichiers générés par `apply`. Le coffre est à part :
+restaurez `vault/raw` avec votre propre outil, puis `ingest` reconstruit le wiki, le
+registre et la collection, et `verify` prouve que la récupération fonctionne à nouveau.
+Aucune sauvegarde automatisée notes + index n'existe. Les notes ne font pas partie de cette sauvegarde : elles vivent
 dans `vault/`, à versionner dans git ou avec votre propre outil — `apply` ne les gère pas.
 
 ### Confidentialité

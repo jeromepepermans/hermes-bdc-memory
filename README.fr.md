@@ -42,6 +42,17 @@ citables, ni durables. Ce projet fait de la mémoire un composant auto-hébergé
 - Pas un service de synchronisation : aucun import depuis un déploiement privé.
 - Pas un framework RAG générique : une pile unique, reproductible et assumée.
 
+### Périmètre : récupération, pas génération
+
+Ce dépôt **récupère et cite ; c'est Hermes qui génère la réponse**. Les outils renvoient
+le texte d'une note avec son chemin source, et le modèle en fait ce qu'il veut — la
+v0.3.0 n'appelle elle-même aucun modèle de langage.
+
+La récupération en v0.3.0 est lexicale : `hashing-v1` est un vectoriseur local et
+déterministe sur les mots, pas un embedding neuronal ; son rappel ne dit rien d'un modèle
+entraîné. Et l'intake brute est un contrat de fichiers — un Scrib réel n'a pas été testé
+ici ([docs/scrib-intake.md](docs/scrib-intake.md)).
+
 ## Architecture
 
 ```mermaid
@@ -250,15 +261,36 @@ avertissement.
 
 ## Sauvegarde et retour arrière
 
-Depuis 0.2.0, `apply` copie chaque fichier qu'il s'apprête à modifier dans
+Deux choses différentes, et il importe de savoir sur laquelle vous comptez.
+
+**Fichiers générés — couverts.** `apply` copie chaque fichier qu'il s'apprête à modifier
+(la configuration générée, le fichier compose) dans
 `<work_dir>/backup/<horodatage UTC>/files/` et enregistre chemins sources, empreintes et
 motif dans `pre-state.json`. Les dix sauvegardes les plus récentes sont conservées.
+`restore <dossier>` et `rollback` (la plus récente) recopient ces octets ; les deux
+refusent un fichier modifié depuis `apply`, refusent quand aucun manifeste ne prouve que
+le fichier actuel est le nôtre, et n'effacent jamais rien. Une sauvegarde copiée sur un
+autre disque reste restaurable : ses fichiers sont retrouvés par leur nom sous `files/`.
 
-`restore` et `rollback` arrivent au jalon 3, avec une restauration éprouvée qui n'efface
-jamais de notes. D'ici là, une sauvegarde se restaure en recopiant les fichiers, sans
-redémarrer quoi que ce soit. La procédure d'approbation d'une interruption par un humain
-est documentée dans
-[docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+**Le coffre — non couvert.** Les notes de `vault/raw` et `vault/wiki` ne font pas partie
+de cette sauvegarde, et rien ici ne les sauvegarde automatiquement. Gardez-les dans git,
+ou dans votre propre tâche `restic`/`rsync` : c'est une décision d'exploitant, et `apply`
+ne touche jamais à `vault/`.
+
+**Récupérer les notes depuis votre propre sauvegarde.** Restaurez `vault/raw` avec votre
+outil, puis reconstruisez tout ce qui en dérive :
+
+```bash
+hermes-bdc-memory ingest --config <cfg>   # réécrit wiki, registre et points
+hermes-bdc-memory verify --config <cfg>   # doit sortir 0
+```
+
+Le wiki, le registre et la collection Qdrant sont dérivés : les supprimer ne perd rien que
+`raw/` ne contienne. Il n'existe pas de sauvegarde automatisée de bout en bout (notes +
+index) — un manque assumé, listé dans les notes de version.
+
+Approbation d'une interruption : [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+Runbook d'exploitation : [docs/production-guide.md](docs/production-guide.md).
 
 ## Compatibilité
 
