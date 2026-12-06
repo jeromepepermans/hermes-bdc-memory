@@ -38,7 +38,10 @@ Requires Python 3.11+. Docker is only needed if you let the project run its own 
 2. **Neural embeddings not integrated.** The pipeline is proven with `hashing-v1`; a real
    model changes the collection dimension and needs a documented re-index migration.
 3. **No scale benchmark.** Six synthetic notes is a contract test, not a capacity claim.
-4. **No restic/age-style encryption** for backups; they are plain files in the work
+- **Backups cover generated files, not the vault.** `restore` / `rollback` put back the
+   configuration and compose file; notes in `vault/` are the operator's to back up
+   (git, restic, rsync), then `ingest` rebuilds the index. No end-to-end automated backup.
+- **No restic/age-style encryption** for backups; they are plain files in the work
    directory.
 5. **MCP registration is manual** and untested against a full Hermes profile in this
    repository.
