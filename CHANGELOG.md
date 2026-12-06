@@ -14,6 +14,40 @@ Semantic Versioning once it has a public API.
 - Milestone 4: measured benchmark, production runbook, compatibility matrix,
   release checklist.
 
+## [0.2.0] — unreleased (branch `feat/milestone-2-apply`)
+
+Milestone 2: idempotent `apply` and persistent state. Still not release-ready: no
+ingestion, no retrieval, no `verify`/`restore`/`rollback`, no published benchmark.
+
+### Added
+- `apply`: reconciles the host with the plan. Two-phase (decide everything, then write),
+  refuses foreign or human-edited files, backs up before every update, is a true no-op on
+  a converged host, and starts services only with `--start-services --approve <digest>`.
+- `state.py`: persistent manifest (schema 1) with per-file hashes, ownership and drift
+  detection, atomic writes, timestamped backups with `pre-state.json`, bounded retention.
+- `qdrant.py`: minimal REST client (health, collection read/create) with separate
+  read/write clients, no key in any message, bounded timeouts.
+- `[index]` configuration section (`vector_size`, `distance`, `embedding_model`):
+  `vector_size = 0` keeps collection creation deferred instead of guessing a dimension.
+- `skills/hermes-bdc-memory/scripts/apply.py`: standalone entry point.
+- Tests: manifest/ownership/backup unit tests, a protocol-faithful Qdrant stub,
+  apply integration tests (idempotence, refusal, drift, backup, collection, recovery),
+  and a `qdrant_live` test that runs against a real container in CI.
+- CI: `integration-qdrant` job — ephemeral `qdrant/qdrant:v1.20.3` container, collection
+  creation and read-only key denial, no production host involved.
+- Exit code `3` (refused by a safety rule) and `4` (partial) documented and tested.
+- Crash recovery: a file whose content is exactly the desired one is *adopted* (ownership
+  recorded, nothing written), so a crash between the write and the manifest save cannot
+  wedge the host. A file with different content is still refused.
+
+### Changed
+- `plan`: the collection component becomes creatable once `[index] vector_size` is
+  pinned; it stays `blocked` at 0, with the reason spelled out.
+- `config.example.toml`: pins `qdrant_image_tag = "v1.20.3"` (the tag CI exercises) and
+  documents the new `[index]` section.
+- `README.md` / `README.fr.md`: install section with the guarantees table, backup
+  behaviour, apply exit codes and new troubleshooting rows.
+
 ## [0.1.0] — 2026-12-06
 
 First milestone: skeleton and read-only tooling. Not release-ready.

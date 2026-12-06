@@ -21,6 +21,11 @@ reconfigures something another human or agent may be using right now:
 4. **Apply.** `apply --approve <digest>` proceeds only if the digest matches a plan
    recomputed against the current host state.
 
+The digest is computed from the plan, and the plan reflects the host state. Creating the
+configuration and compose files therefore changes the digest: run `plan` again *after*
+the file-changing `apply`, and approve that last plan before asking for
+`--start-services`. Approving a digest from before an apply is refused, by design.
+
 ## Why a digest and not a yes/no
 
 A yes/no answer can be replayed against a different plan. A digest is bound to the

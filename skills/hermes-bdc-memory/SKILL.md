@@ -1,7 +1,7 @@
 ---
 name: hermes-bdc-memory
 description: "Install and run a self-hosted Hermes memory stack."
-version: 0.1.0
+version: 0.2.0
 author: Jérôme Pepermans (jeromepepermans), Hermes Agent
 license: MIT
 platforms: [linux]
@@ -22,9 +22,10 @@ This skill is not an official Hermes integration and does not claim legal,
 compliance or accuracy guarantees. It is a tool that marks, stores and
 retrieves what a human put in the vault.
 
-Milestone status is tracked in `CHANGELOG.md`: milestone 1 ships `doctor` and
-`plan` only. `apply`, `verify`, `backup`, `restore` and `rollback` are planned
-and must not be described as available.
+Milestone status is tracked in `CHANGELOG.md`: milestone 2 ships `doctor`, `plan`
+and `apply` (idempotent, backup-first). `verify`, `restore` and `rollback` are
+planned and must not be described as available, and `apply` never edits the Hermes
+profile on its own.
 
 ## When to Use
 
@@ -55,6 +56,7 @@ Run commands through `terminal`, from a checkout of this repository:
 ```
 terminal(command="python3 -m bdc_memory doctor --config ~/.config/hermes-bdc-memory/config.toml")
 terminal(command="python3 -m bdc_memory plan --config ~/.config/hermes-bdc-memory/config.toml")
+terminal(command="python3 -m bdc_memory apply --config ~/.config/hermes-bdc-memory/config.toml")
 ```
 
 The two standalone entry points do the same thing without the package
@@ -63,6 +65,7 @@ installed:
 ```
 terminal(command="python3 skills/hermes-bdc-memory/scripts/doctor.py --json")
 terminal(command="python3 skills/hermes-bdc-memory/scripts/plan.py --no-diff")
+terminal(command="python3 skills/hermes-bdc-memory/scripts/apply.py --json")
 ```
 
 ## Procedure
@@ -78,9 +81,10 @@ terminal(command="python3 skills/hermes-bdc-memory/scripts/plan.py --no-diff")
    what becomes unavailable and for how long, then wait. Completion: the human
    approved the digest in their own words (see
    `references/approval-and-interruptions.md`).
-4. **Apply only approved changes** once milestone 2 ships `apply`: it must be
-   idempotent, must refuse to overwrite a file it did not create, and must
-   write a restore point first. Until then, stop after step 3 and say so.
+4. **Apply only approved changes.** Run `apply`; it refuses a foreign file, a
+   file edited outside apply, and a stale digest, and it backs up before writing.
+   Completion: `result: applied` or `result: no-op`, with no `[refuse]` line left
+   unexplained. Read any `[defer]` line aloud to the human: deferred is not done.
 5. **Verify with a real note.** After ingestion, ask a question whose answer
    exists in one known note, then one whose answer does not exist. Completion:
    the first answer cites its source path, the second answers "not found".
@@ -96,6 +100,9 @@ terminal(command="python3 skills/hermes-bdc-memory/scripts/plan.py --no-diff")
 | `plan` | dry run with unified diffs and an approval digest |
 | `plan --json` | same plan as machine-readable JSON |
 | `plan --output FILE` | write the plan to FILE (the only write it performs) |
+| `apply` | create only what is missing or approved; idempotent, backed up |
+| `apply --json` | same, machine-readable, with the manifest digest |
+| `apply --start-services --approve DIGEST` | start the generated stack, only with the digest |
 
 ## Pitfalls
 
@@ -104,6 +111,9 @@ terminal(command="python3 skills/hermes-bdc-memory/scripts/plan.py --no-diff")
   at milestone 1.
 - **`plan` is not `apply`.** It never creates the collection, never pulls an
   image, never edits the Hermes configuration.
+- **`apply` will refuse a file of the same name it did not create**, and a file a
+  human edited after it wrote it. Move the file aside or fold the edit into the
+  configuration; never delete a manifest to force a run.
 - **An unpinned image tag blocks the stack on purpose.** Do not substitute
   `latest` to "make it work": that is exactly the drift `apply` refuses.
 - **A write credential in the shell makes `doctor` warn.** That is correct:

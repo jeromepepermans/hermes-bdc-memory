@@ -28,10 +28,25 @@ backup targets, interruption points, and a `sha256:` approval digest.
 recomputed against a different host state produces a different digest, so a
 stale approval cannot be replayed.
 
+## apply
+
+Reconciles the host with the plan. Prints one line per file (`create`, `update`,
+`skip`), the backup directory, any `refuse`/`error`/`defer` line, and a result
+(`applied`, `no-op`, `refused`, `partial`).
+
+Order of operations: rebuild the plan → decide every write (no side effects) →
+refuse on the first conflict → back up → write files and layout → create the
+collection if a vector size is pinned and Qdrant answers → write the manifest.
+
+`--approve <digest>` is checked when given (a stale digest is refused) and is
+mandatory with `--start-services`. `--keep-backups N` bounds the backup retention.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | success, usable host, or no-op plan |
+| 0 | success, usable host, no-op plan, or applied |
 | 1 | unexpected internal error |
 | 2 | blocking problem: doctor failure, strict warning, unreadable configuration |
+| 3 | refused by a safety rule: foreign file, human edit, stale digest, collection mismatch |
+| 4 | partial: a hard step failed; fixing the cause and re-running converges |

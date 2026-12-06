@@ -161,6 +161,11 @@ def test_retrieval_expectations_are_coherent():
 
 def test_example_config_has_no_secrets():
     text = (ROOT / "config.example.toml").read_text(encoding="utf-8")
-    assert 'qdrant_image_tag = ""' in text
     for marker in ("ghp_", "AKIA", "password =", "api_key = "):
         assert marker not in text
+
+
+def test_example_config_pins_a_real_tag():
+    text = (ROOT / "config.example.toml").read_text(encoding="utf-8")
+    assert 'qdrant_image_tag = "v1.20.3"' in text
+    assert "latest" not in text

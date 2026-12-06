@@ -7,11 +7,11 @@ notes arrive through an authorized raw intake, become a Markdown/Obsidian-compat
 wiki with a registry, are indexed in Qdrant, and are retrieved through a **read-only**
 MCP server that always returns a source.
 
-> **Status: milestone 1 of 4.** This repository currently ships a clean skeleton, a
-> bilingual README, and two commands: `doctor` (read-only detection) and `plan`
-> (dry run with diffs). `apply`, `verify`, `backup`, `restore` and `rollback` are
-> planned, not implemented. **Nothing here is release-ready and nothing here has
-> been proven on a production installation yet.**
+> **Status: milestone 2 of 4.** `doctor` (read-only detection), `plan` (dry run with
+> diffs) and `apply` (idempotent, backup-first install) exist. `verify`,
+> `backup`/`restore`/`rollback` and ingestion into Qdrant are planned, not
+> implemented. **Nothing here is release-ready and nothing here has been proven on a
+> production installation yet.**
 
 This is an independent project. It is **not** an official Hermes integration, and it
 makes no legal, compliance or accuracy guarantee. It stores and retrieves what a
@@ -68,7 +68,7 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | Milestone | Scope | State |
 |---|---|---|
 | 1 | Clean skeleton, bilingual README, `doctor`, `plan` | **shipped** (0.1.0) |
-| 2 | `apply` (idempotent, backed up), persistence, Qdrant collection, MCP registration | planned |
+| 2 | `apply` (idempotent, backed up), persistent manifest, Qdrant collection, MCP registration snippet | **delivered in 0.2.0** on branch `feat/milestone-2-apply`, pending review; MCP registration stays a manual step |
 | 3 | `verify` (real ingestion + retrieval), `backup` / `restore` / `rollback`, interruption rehearsal | planned |
 | 4 | Public release: benchmark, runbook, compatibility, publishing | planned |
 
@@ -152,6 +152,41 @@ blocked until a later milestone: collection
 Exit codes: `0` usable, `1` internal error, `2` blocking problem (or a warning under
 `--strict`).
 
+## Install (milestone 2)
+
+```bash
+python3 skills/hermes-bdc-memory/scripts/apply.py --config ~/.config/hermes-bdc-memory/config.toml
+```
+
+`apply` reconciles the host with the plan and nothing more:
+
+| Guarantee | How it is enforced |
+|---|---|
+| No partial writes | every decision is taken before the first write; one refusal aborts with zero changes |
+| Never touches a file it did not create | ownership comes from `manifest.json` in the work directory, not from a filename |
+| Never overwrites a human edit | the recorded content hash must still match, otherwise the run is refused |
+| Backup before update | current bytes are copied to `backup/<UTC timestamp>/` with a `pre-state.json` record |
+| Idempotent | a second run prints `result: no-op` and rewrites nothing, not even the manifest |
+| No silent service change | starting the stack needs `--start-services` **and** `--approve <digest>`; `apply` never stops anything |
+| Re-runnable after a failure | a failed step leaves the host converge-able: fix the cause, re-run, it resumes |
+
+`apply` exit codes: `0` applied or no-op, `2` blocking environment, `3` refused by a
+safety rule (foreign file, human edit, stale digest), `4` partial — a hard step failed
+and re-running converges.
+
+Starting the stack is a separate, approved act:
+
+```bash
+hermes-bdc-memory plan  --config <file>          # prints: approval digest: sha256:...
+hermes-bdc-memory apply --config <file> --start-services --approve sha256:...
+```
+
+`apply` never edits your Hermes profile: MCP registration stays a human step, described
+in [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+
+The digest is bound to the host state: an `apply` that writes files changes it. Run
+`plan` once more after that, and approve the fresh digest before `--start-services`.
+
 ## Configuration
 
 [`config.example.toml`](config.example.toml) is complete and contains **no secrets** —
@@ -177,17 +212,22 @@ warning.
 
 ## Backup and rollback
 
-Planned for milestone 3, with a rehearsed restore: `apply` must write a restorable
-archive before its first change, refuse to overwrite files it did not create, and
-provide `restore` + `rollback` that never erase existing note data. The procedure a
-human follows to approve an interruption is already documented in
+Since 0.2.0, `apply` copies every file it is about to change into
+`<work_dir>/backup/<UTC timestamp>/files/` and records the source paths, hashes and the
+reason in `pre-state.json`. The ten most recent backups are kept.
+
+`restore` and `rollback` themselves are milestone 3, together with a rehearsed restore
+that never erases note data. Until then a backup is restored by copying the files back
+and restarting nothing. The procedure a human follows to approve an interruption is in
 [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
 
 ## Compatibility
 
 Tested here: Ubuntu 26.04.1 LTS x86_64, Python 3.14.9 (host) and 3.11.16 (tests),
 Docker 29.10.0, Compose v5.8.0, git 2.53.0, Hermes Agent v0.23.6.
-CI matrix: Python 3.11 / 3.12 / 3.13 on `ubuntu-latest`.
+CI matrix: Python 3.11 / 3.12 / 3.13 on `ubuntu-latest`, plus a real
+`qdrant/qdrant:v1.20.3` container on an ephemeral runner that proves collection
+creation and read-only key enforcement.
 
 **Explicitly untested:** macOS, Windows, WSL, ARM64/aarch64, Debian/Fedora/Alpine,
 rootless Docker, Podman, and any Hermes version older than the one above.
@@ -209,6 +249,11 @@ quality/citation accuracy, corpus and versions — with no guarantees implied.
 | `[warn] credentials ... write credential is exported` | run the read path without the write key |
 | `[warn] ... :8765 is already in use` | change `[serve] port` |
 | `result: no-op ... blocked until a later milestone` | converged host; later milestones add the rest |
+| `apply` → `[refuse] ... was not created by hermes-bdc-memory` | a file of the same name already exists; review the plan diff, then move it aside yourself |
+| `apply` → `[refuse] ... was modified outside apply` | you edited a generated file; re-run `plan`, adopt the change in the configuration, or restore the backup |
+| `apply` → `[refuse] ... digest does not match` | the host state or the configuration changed since you approved; re-read `plan` |
+| `apply` → `[defer] collection: vector_size is 0` | expected: the embedding model is not pinned yet |
+| `apply` → `[adopt]` | a file apply had written exists but the manifest was lost; identical content is adopted, nothing is rewritten |
 
 ## Contributing
 

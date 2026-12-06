@@ -1,6 +1,6 @@
 [project]
 name = "hermes-bdc-memory"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted persistent memory for Hermes Agent: Scrib intake, Qdrant search, MCP Lite retrieval."
 readme = "README.md"
 license = { text = "MIT" }
@@ -46,3 +46,6 @@ select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+  "qdrant_live: needs a real Qdrant (CI service container); skipped otherwise",
+]

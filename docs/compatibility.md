@@ -11,6 +11,7 @@
 | git | 2.53.0 | reference host |
 | Hermes Agent | v0.23.6 (2026.9.24, stable) | reference host |
 | Qdrant | existing instance answering `/healthz` | reference host |
+| Qdrant image | `qdrant/qdrant:v1.20.3` | CI job `integration-qdrant`, ephemeral runner (collection creation, read-only key denied on write) |
 
 CI matrix (`.github/workflows/ci.yml`): Python **3.11, 3.12, 3.13** on
 `ubuntu-latest`, lint + tests + full-history secret scan. Results are visible in the
@@ -31,9 +32,12 @@ If you run it elsewhere, say so in an issue with the measured result: an honest
 
 ## Version pinning policy
 
-- The Qdrant image tag stays **empty** until an image has been tested end to end with
-  the ingestion pipeline. `doctor` reports the empty pin, `plan` marks the stack and
-  the collection as blocked, and `apply` will refuse to pull an unpinned image.
+- The example configuration pins `qdrant/qdrant:v1.20.3`, the tag exercised by CI against
+  a real container. It is **not** a claim of end-to-end ingestion support: ingestion is
+  milestone 3. An empty tag remains valid and makes `plan` mark the stack as blocked,
+  which is what an unconfigured installation sees.
+- The collection dimension stays unpinned (`[index] vector_size = 0`) until the embedding
+  model is chosen; `apply` records the collection step as deferred rather than guessing.
 - The embedding model is pinned at the same time, because the collection's vector size
   depends on it. Changing the model means a new collection and a full re-index — that
   will be documented as a migration, not a silent upgrade.

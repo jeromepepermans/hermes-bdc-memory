@@ -259,17 +259,31 @@ def plan_qdrant_stack(cfg: Config) -> Component:
 
 
 def plan_collection(cfg: Config) -> Component:
-    component = Component("collection", "Qdrant collection", PENDING)
+    if cfg.index.vector_size <= 0:
+        component = Component("collection", "Qdrant collection", PENDING)
+        component.actions.append(
+            PlannedAction(
+                BLOCKED,
+                cfg.qdrant.collection,
+                "vector size depends on the embedding model, which is not pinned yet",
+            )
+        )
+        component.blocked_reason = "embedding model not pinned ([index] vector_size = 0)"
+        component.notes.append(
+            "apply creates the collection only when it is absent and a vector size is pinned; "
+            "an existing collection is never recreated."
+        )
+        return component
+    component = Component("collection", "Qdrant collection", MISSING)
     component.actions.append(
         PlannedAction(
-            BLOCKED,
-            cfg.qdrant.collection,
-            "vector size and distance depend on the embedding model, which is not pinned yet",
+            CREATE,
+            f"{cfg.qdrant.collection} (size={cfg.index.vector_size}, distance={cfg.index.distance})",
+            "created only if absent; never recreated",
         )
     )
-    component.blocked_reason = "embedding model not pinned (milestone 2)"
     component.notes.append(
-        "apply creates the collection only when it is absent; an existing collection is never recreated."
+        "apply refuses to touch an existing collection whose size or distance differs."
     )
     return component
 

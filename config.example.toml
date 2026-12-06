@@ -36,6 +36,13 @@ hybrid_candidates = 20
 context_budget_tokens = 6000
 exact_search = true
 
+[index]
+# Vector size must match the embedding model exactly. 0 means "not pinned yet":
+# apply then defers collection creation instead of guessing a dimension.
+vector_size = 0
+distance = "cosine"
+embedding_model = ""
+
 [serve]
 # stdio for a locally launched MCP server; bind stays loopback if HTTP is used.
 transport = "stdio"
@@ -44,8 +51,9 @@ bind = "127.0.0.1"
 port = 8765
 
 [versions]
-# Empty until a version is tested and published. apply refuses unpinned images.
-qdrant_image_tag = ""
+# Pinned to the image the project tests against a real Qdrant on an ephemeral CI
+# runner (see .github/workflows/ci.yml, job integration-qdrant).
+qdrant_image_tag = "v1.20.3"
 python_min = "3.11"
 
 [checks]

@@ -60,5 +60,14 @@ def test_render_toml_roundtrip(synthetic_env):
     path = synthetic_env.root / "roundtrip.toml"
     path.write_text(config_mod.render_toml(cfg), encoding="utf-8")
     again = config_mod.load(path)
-    for section in ("paths", "qdrant", "intake", "retrieval", "serve", "versions", "checks"):
+    for section in (
+        "paths",
+        "qdrant",
+        "intake",
+        "retrieval",
+        "index",
+        "serve",
+        "versions",
+        "checks",
+    ):
         assert getattr(again, section) == getattr(cfg, section)

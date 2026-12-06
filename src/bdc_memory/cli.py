@@ -1,9 +1,11 @@
-"""Command line interface: ``doctor`` and ``plan``.
+"""Command line interface: ``doctor``, ``plan`` and ``apply``.
 
 Exit codes (stable, documented in README):
-    0  success / usable host / no-op plan
+    0  success / usable host / no-op plan / applied
     1  unexpected internal error
-    2  blocking problem (doctor failure, strict warning, or unreadable config)
+    2  blocking problem (doctor failure, strict warning, unreadable config)
+    3  refused by a safety rule (stale digest, foreign file, drifted file)
+    4  partial: a hard step failed, re-running apply converges
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import sys
 from pathlib import Path
 
 from bdc_memory import __version__, doctor, plan
+from bdc_memory import apply as apply_mod
 from bdc_memory.config import ConfigError, load
 
 
@@ -48,6 +51,30 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="also write the plan to this file (the only write this command performs)",
     )
+
+    apply_parser = subparsers.add_parser(
+        "apply", help="create only what is missing or approved (idempotent, backed up)"
+    )
+    apply_parser.add_argument("--config", type=Path, default=None, help="TOML configuration file")
+    apply_parser.add_argument("--json", action="store_true", dest="as_json", help="machine-readable output")
+    apply_parser.add_argument(
+        "--approve",
+        default=None,
+        metavar="DIGEST",
+        help="approval digest printed by plan; required to start a service",
+    )
+    apply_parser.add_argument(
+        "--start-services",
+        action="store_true",
+        help="run docker compose up -d for the generated stack (requires --approve)",
+    )
+    apply_parser.add_argument(
+        "--keep-backups",
+        type=int,
+        default=10,
+        metavar="N",
+        help="number of backup directories to keep (default 10)",
+    )
     return parser
 
 
@@ -74,6 +101,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(doctor.render_text(checks, strict=args.strict))
         return doctor.exit_code(checks, strict=args.strict)
+
+    if args.command == "apply":
+        outcome = apply_mod.run(
+            cfg,
+            approve=args.approve,
+            start_services=args.start_services,
+            prune_backups=args.keep_backups,
+        )
+        if args.as_json:
+            print(json.dumps(outcome.as_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(apply_mod.render_text(outcome), end="")
+        return outcome.exit_code
 
     planned = plan.build(cfg)
     rendered = plan.render_json(planned) if args.as_json else plan.render_text(planned, args.show_diff)

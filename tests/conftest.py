@@ -63,6 +63,8 @@ class SyntheticEnv:
         qdrant_url: str = CLOSED_QDRANT_URL,
         qdrant_tag: str = "",
         port: int = 8799,
+        vector_size: int = 0,
+        embedding_model: str = "",
         extra: str = "",
     ) -> Path:
         text = f"""# SYNTHETIC test configuration
@@ -90,6 +92,11 @@ direct_read_first = true
 hybrid_candidates = 5
 context_budget_tokens = 2000
 exact_search = true
+
+[index]
+vector_size = {vector_size}
+distance = "cosine"
+embedding_model = "{embedding_model}"
 
 [serve]
 transport = "stdio"
