@@ -101,6 +101,11 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument(
         "--exact", action="store_true", help="lexical search only (no vector call)"
     )
+    search_parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="E5 dense + BM25 + exact fused per chunk (needs the separate E5 index)",
+    )
 
     mcp_parser = subparsers.add_parser("mcp", help="run the read-only MCP server on stdio")
     mcp_parser.add_argument("--config", type=Path, default=None, help="TOML configuration file")
@@ -175,6 +180,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if report.errors else 0
 
     if args.command == "search":
+        if args.hybrid:
+            from bdc_memory import retrieval
+
+            result = retrieval.hybrid_search(cfg, args.query, limit=args.limit, budget_tokens=args.budget_tokens)
+            if args.as_json:
+                print(json.dumps(result.as_dict(), indent=2, ensure_ascii=False))
+            else:
+                print(search_mod.render_text(result), end="")
+            return 0
         result = search_mod.search(
             cfg,
             args.query,

@@ -194,6 +194,52 @@ jobs:
         env:
           BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
         run: python -m pytest tests/test_parity_paths.py -q
+      - name: Hybrid benchmark (synthetic, measured)
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
+          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
+        run: |
+          python scripts/benchmark_hybrid.py --config config.example.toml --repetitions 10             --out benchmark-hybrid.json
+          python -c "import json;d=json.load(open('benchmark-hybrid.json'));print({k:v['latency_ms'] for k,v in d['strategies'].items()})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-hybrid
+          path: benchmark-hybrid.json
+          retention-days: 14
+
+  migration:
+    name: migration from the published v0.3.0
+    runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.3
+        ports:
+          - 6333:6333
+        env:
+          QDRANT__SERVICE__API_KEY: ci-synthetic-write-key
+          QDRANT__SERVICE__READ_ONLY_API_KEY: ci-synthetic-read-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache the pinned E5 snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install and fetch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,e5]"
+          python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: Build the old index with the published tag, then upgrade and roll back
+        env:
+          BDC_MIGRATION: "1"
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+          QDRANT_URL: http://127.0.0.1:6333
+        run: python -m pytest tests/test_migration_v030.py -q
 
   quickstart:
     name: quickstart (README, verbatim)

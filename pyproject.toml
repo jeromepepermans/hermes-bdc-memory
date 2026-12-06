@@ -1,6 +1,6 @@
 [project]
 name = "hermes-bdc-memory"
-version = "0.3.0"
+version = "0.4.0"
 description = "Self-hosted persistent memory for Hermes Agent: Scrib intake, Qdrant search, MCP Lite retrieval."
 readme = "README.md"
 license = { text = "MIT" }
@@ -51,4 +51,5 @@ addopts = "-ra"
 markers = [
   "qdrant_live: needs a real Qdrant (CI service container); skipped otherwise",
   "e5: needs the pinned E5 ONNX snapshot (BDC_E5_MODEL_DIR); skipped otherwise",
+  "migration: installs the published v0.3.0 and migrates it (needs network)",
 ]

@@ -20,6 +20,7 @@ Design, in the order it matters:
 
 from __future__ import annotations
 
+import functools
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +34,7 @@ REGISTRY_SUFFIX = ".e5.jsonl"
 # Calibrated on the synthetic contrastive corpus: unrelated passages sat at 0.73-0.75,
 # genuine paraphrases at 0.85-0.87. It is a property of this corpus, not a universal rule.
 DENSE_ABSTENTION = 0.80
-RRF_WEIGHTS = (1.0, 1.0, 0.6)  # dense, bm25, exact
+RRF_WEIGHTS = (1.2, 1.0, 0.8)  # dense, bm25, exact
 
 
 def e5_collection(cfg: Config) -> str:
@@ -49,7 +50,9 @@ def _manifest() -> Path:
     return Path(__file__).resolve().parents[2] / "models" / "e5-small.json"
 
 
+@functools.lru_cache(maxsize=2)
 def _embedder() -> dense_e5.E5Embedder:
+    """Load the ONNX session once. Rebuilding it per query cost ~2.6 s of latency."""
     directory = os.environ.get("BDC_E5_MODEL_DIR")
     if not directory:
         raise dense_e5.DenseUnavailable(
@@ -200,6 +203,9 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
     exact_keys = [f"{hit.key}#0" for hit in exact_hits if f"{hit.key}#0" in by_key]
 
     fused = fusion.rrf([dense_keys, bm25_keys, exact_keys], weights=list(RRF_WEIGHTS))
+    # When the two lists are disjoint, every head scores 1/(k+1): without a tie-break
+    # the ranking would be alphabetical. The dense score decides ties.
+    fused.sort(key=lambda item: (-item.score, -dense_scores.get(item.key, 0.0), item.key))
     best_dense = max(dense_scores.values(), default=0.0)
     result.found = bool(exact_keys) or bool(bm25_keys) or best_dense >= DENSE_ABSTENTION
 
