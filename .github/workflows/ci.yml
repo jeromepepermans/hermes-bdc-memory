@@ -119,11 +119,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install the project and a pinned Hermes Agent
+      - name: Cache the pinned E5 snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install the project, the dense extra and a pinned Hermes Agent
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e .
+          python -m pip install -e ".[e5]"
           python -m pip install "hermes-agent[mcp]==0.15.2"
+      - name: Fetch and verify the E5 snapshot
+        run: python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: Install the published v0.3.0 (upgrade baseline)
+        run: |
+          python -m venv /tmp/v030
+          /tmp/v030/bin/pip -q install "git+https://github.com/jeromepepermans/hermes-bdc-memory@v0.3.0"
+          /tmp/v030/bin/hermes-bdc-memory --version
       - name: Wait for Qdrant
         run: |
           for attempt in $(seq 1 30); do
@@ -135,11 +147,12 @@ jobs:
           done
           echo "qdrant did not answer /healthz" >&2
           exit 1
-      - name: Hermes calls the memory tools (two sessions)
+      - name: Hermes calls the memory tools (two sessions, hybrid included)
         env:
           BDC_E2E_QDRANT_URL: http://127.0.0.1:6333
           BDC_E2E_WRITE_KEY: ci-synthetic-write-key
           BDC_E2E_READONLY_KEY: ci-synthetic-read-key
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
         run: python scripts/hermes_e2e.py --json | tee hermes-e2e.json
       - uses: actions/upload-artifact@v4
         if: always()

@@ -25,8 +25,16 @@ from typing import Any
 LOG_PATH = Path("/tmp/hermes-stub-llm.log")
 
 
-def pick_tool(tools: list[dict[str, Any]]) -> str | None:
+def pick_tool(tools: list[dict[str, Any]], question: str = "") -> str | None:
+    """Deterministic choice: 'hybrid' in the question selects the hybrid tool."""
     names = [tool.get("function", {}).get("name", "") for tool in tools]
+    if "hybrid" in question.lower():
+        for name in names:
+            if "search_memory_hybrid" in name:
+                return name
+    for name in names:
+        if name.endswith("search_memory"):
+            return name
     for name in names:
         if "search_memory" in name:
             return name
@@ -70,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(user, list):
             user = " ".join(part.get("text", "") for part in user if isinstance(part, dict))
 
-        chosen = pick_tool(tools)
+        chosen = pick_tool(tools, str(user))
         record(
             {
                 "chosen": chosen,
