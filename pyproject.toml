@@ -25,6 +25,8 @@ hermes-bdc-memory = "bdc_memory.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.4", "ruff==0.9.6", "mcp==2.3.0"]
+# Dense retrieval: pinned in models/e5-small.json, fetched by scripts/fetch_e5.py.
+e5 = ["onnxruntime==1.23.2", "tokenizers==0.22.1"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -48,4 +50,5 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = [
   "qdrant_live: needs a real Qdrant (CI service container); skipped otherwise",
+  "e5: needs the pinned E5 ONNX snapshot (BDC_E5_MODEL_DIR); skipped otherwise",
 ]
