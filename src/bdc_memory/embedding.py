@@ -27,6 +27,31 @@ from dataclasses import dataclass
 TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 DEFAULT_SIZE = 384
 
+# Function words carry no evidence. They must not score, otherwise "quel est le taux
+# de cotisation..." matches every note through "le", "de", "un" and abstention dies.
+STOPWORDS = frozenset(
+    """
+    a an the and or of in on at to for with from by is are was were be been
+    de la le les des du un une et ou en dans sur pour par avec sans au aux ce
+    cette ces quel quelle quels quelles est sont ete a ai as ont
+    der die das den dem des ein eine einer eines und oder ist sind im in mit
+    von zu fur auf aus bei nach
+    el los las del y o es son en con por para de un una
+    il lo gli della delle dei degli e o sono in con per su di un una da nel nella
+    what which how why when where who does do did can could should would
+    combien comment pourquoi quand ou qui que quoi faire
+    """.split()
+)
+
+
+def content_tokens(text: str) -> list[str]:
+    """Tokens that carry evidence: no function words, no one-letter elisions.
+
+    ``d'un`` and ``l'écriture`` leave a stray ``d``/``l`` behind; a single letter is
+    never evidence, and letting it score makes an unrelated question match a note.
+    """
+    return [token for token in tokenize(text) if len(token) > 1 and token not in STOPWORDS]
+
 
 def normalise(text: str) -> str:
     """Case-fold and strip accents so ``flûte`` matches ``flute``."""

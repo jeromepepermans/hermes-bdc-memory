@@ -14,7 +14,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 
-from bdc_memory.embedding import tokenize
+from bdc_memory.embedding import content_tokens
 
 
 @dataclass
@@ -32,7 +32,7 @@ class BM25:
     b: float = 0.75
 
     def index(self, documents: list[tuple[str, str]]) -> BM25Index:
-        docs = [Document(key=key, tokens=tokenize(text)) for key, text in documents]
+        docs = [Document(key=key, tokens=content_tokens(text)) for key, text in documents]
         for doc in docs:
             doc.length = len(doc.tokens)
         total = sum(doc.length for doc in docs)
@@ -54,7 +54,7 @@ class BM25Index:
 
     def scores(self, query: str) -> dict[str, float]:
         """Score every document against the query terms; absent terms score 0."""
-        terms = list(dict.fromkeys(tokenize(query)))
+        terms = list(dict.fromkeys(content_tokens(query)))
         if not terms or not self.documents:
             return {}
         idf = {term: self._idf(term) for term in terms}
@@ -83,7 +83,7 @@ def explain(query: str, index: BM25Index, key: str) -> dict[str, float]:
     """Per-term contribution for one document: the diagnostic behind a score."""
     counts = Counter(next((doc.tokens for doc in index.documents if doc.key == key), []))
     out: dict[str, float] = {}
-    for term in dict.fromkeys(tokenize(query)):
+    for term in dict.fromkeys(content_tokens(query)):
         frequency = counts.get(term, 0)
         if not frequency:
             continue

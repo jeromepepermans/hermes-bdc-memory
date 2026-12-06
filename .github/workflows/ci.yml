@@ -148,6 +148,40 @@ jobs:
           path: hermes-e2e.json
           retention-days: 14
 
+  dense-e5:
+    name: dense E5 (pinned snapshot, must not skip)
+    runs-on: ubuntu-latest
+    # The previous matrix proved the repository, not the dense path: every e5 test was
+    # skipped. This job fetches the pinned snapshot, verifies both checksums, and fails
+    # if a single E5 test is skipped or if none ran.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache the pinned snapshot
+        uses: actions/cache@v4
+        with:
+          path: .e5
+          key: e5-${{ hashFiles('models/e5-small.json') }}
+      - name: Install project with the dense extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,e5]"
+      - name: Fetch and verify the snapshot
+        run: python scripts/fetch_e5.py --into "$GITHUB_WORKSPACE/.e5"
+      - name: E5 tests must run, not skip
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+        run: |
+          python -m pytest -m e5 -q -rs | tee e5.log
+          if grep -qE "[0-9]+ skipped" e5.log; then echo "an E5 test was skipped" >&2; exit 1; fi
+          grep -qE "[1-9][0-9]* passed" e5.log
+      - name: Per-path corpus (dense included)
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+        run: python -m pytest tests/test_parity_paths.py -q
+
   quickstart:
     name: quickstart (README, verbatim)
     runs-on: ubuntu-latest
