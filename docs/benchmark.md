@@ -1,53 +1,86 @@
-# Benchmark: methodology
+# Benchmark
 
-**No results are published yet.** Milestone 1 ships detection and planning only; there
-is nothing to measure end to end, and publishing numbers before the pipeline exists
-would be guesswork.
+Two different things live here: what this project measures, and what it refuses to
+pretend it measures.
 
-When results are published they will be measured, not estimated, on the same fixtures
-and reported with the exact versions used.
-
-## What will be compared
-
-Two retrieval strategies over the same synthetic corpus:
-
-1. **Direct read** — the note path is known, the agent reads the file.
-2. **Hybrid** — exact search, then budgeted Qdrant retrieval, then assembly.
-
-## Metrics
-
-| Metric | How it is measured |
-|---|---|
-| Answer quality | cases in `fixtures/synthetic/questions.json`, graded answerable / unanswerable |
-| Citation accuracy | the returned source path must be the note that actually contains the answer |
-| Latency p50 / p95 | wall clock around the retrieval call, ≥ 30 repetitions per case, reported with the host description |
-| Input tokens | tokens actually sent to the model, not an estimate from character counts |
-| Cost | price × measured tokens, with the price list version and date stated; "unknown" when not known |
-| Index size | bytes on disk for Markdown, registry and collection |
-| Ingestion time | wall clock for N notes, cold and incremental |
-
-## Corpus
-
-Only `fixtures/synthetic/` — French, English, German, Spanish, Italian and one mixed
-document, 6 notes, 7 cases including 2 unanswerable. It is deliberately small: it tests
-the retrieval contract, not a leaderboard position.
-
-A larger corpus would have to be synthetic too, and would be published alongside the
-script that generated it.
-
-## Rules
-
-- No claim of superiority over another product: only measured numbers on this corpus.
-- p50/p95 with the number of samples, never a single run.
-- Latency reported separately for cold start and warm calls.
-- Anything that could not be measured is listed as such, with the reason.
-- No customer data, no private corpus, no internal hostnames.
-
-## Reproducing (once milestone 3 lands)
+## How to reproduce
 
 ```bash
-python3 scripts/benchmark.py --corpus fixtures/synthetic/corpus     --questions fixtures/synthetic/questions.json --repetitions 30
+# CI: .github/workflows/ci.yml, job integration-qdrant (ephemeral Ubuntu runner,
+# real qdrant/qdrant:v1.20.3 container, synthetic corpus)
+python scripts/benchmark.py --config config.example.toml --repetitions 20 --json
+
+# locally, against your own Qdrant
+python scripts/benchmark.py --config ~/.config/hermes-bdc-memory/config.toml --repetitions 20
 ```
 
-This script does not exist yet; the command above is the intended interface, not a
-working example.
+The script creates a throwaway collection (`bdc_bench_<random>`), ingests a temporary copy
+of `fixtures/synthetic/corpus`, measures, then deletes that collection. It never touches
+an existing collection and never writes into a vault outside its temporary directory.
+
+## What is measured
+
+| Metric | How |
+|---|---|
+| Ingest duration | wall clock around `ingest`, notes/second |
+| Query latency | p50 and p95 over N repetitions per question, per mode |
+| Correctness | answerable questions must return the expected note; unanswerable ones must return `found: false` |
+| Citation accuracy | the expected term must appear in the returned snippet |
+| Input tokens | estimated at characters/4 of the returned snippets + titles — an estimate, labelled as such |
+| Corpus and versions | notes, chunks, languages, embedding name, Qdrant URL, Python and platform |
+
+Two modes are compared on the same fixtures and the same collection:
+
+- **exact** — lexical scan of the wiki only, no vector call;
+- **hybrid** — lexical scan + vector search fused, with the source path kept.
+
+## What is not measured
+
+- **Answer quality, hallucination rate, cost per answer.** No language model is called by
+  this project; generation happens in the agent, and its cost is the agent's. Inventing a
+  number here would be the easiest way to lie.
+- **Remote network latency** to a Qdrant on another host, and container start-up time.
+- **Behaviour on a large corpus.** The fixtures are six notes; the numbers describe the
+  pipeline, not a scale claim.
+- **Neural embedding quality.** `hashing-v1` is a local, deterministic, lexical vectoriser:
+  it costs nothing and makes no API call, so its cost is zero *by construction*, not an
+  estimate. Retrieval quality measured with it says nothing about quality with a trained
+  model.
+
+## Results
+
+Measured on the CI runner, not on the author's machine — see the `benchmark` artifact of
+the run referenced below. The table is filled from the artifact, never typed by hand.
+
+Run: CI `integration-qdrant` on commit `8435f1b`, run
+[47587745808](https://github.com/jeromepepermans/hermes-bdc-memory/actions/runs/47587745808),
+artifact `benchmark` (`benchmark.json`).
+
+| Field | Value |
+|---|---|
+| Host | GitHub-hosted `ubuntu-latest`, ephemeral runner, Linux 7.0.0-1020-azure x86_64 |
+| Python | 3.11.18 |
+| Qdrant | `qdrant/qdrant:v1.20.3`, container, loopback `127.0.0.1:6333` |
+| Corpus | 6 notes, 7 chunks, languages de/en/es/fr/it + mixed |
+| Embedding | `hashing-v1/384` (local, no download, no network) |
+| Ingest | 0.088 s for 6 notes (68.2 notes/s), cold collection |
+| Repetitions | 20 per question, 7 questions |
+
+| Mode | p50 ms | p95 ms | Correct | Citation accuracy | Tokens/query (est.) |
+|---|---|---|---|---|---|
+| exact | 0.519 | 0.921 | 7/7 | 0.857 | 63.6 |
+| hybrid | 1.534 | 1.826 | 7/7 | 1.000 | 325.9 |
+
+Both modes get all seven questions right, including the two that must answer "not
+found". Hybrid costs roughly five times the tokens and cites the expected term every
+time; exact is three times faster and misses it on one case (the answer term sits outside
+the 240-character window it returns). That is the trade-off the comparison exists to
+show, not a hidden defect.
+
+## Reading the numbers
+
+- Latency is dominated by the round trip to Qdrant, not by the hashing vectoriser.
+- Hybrid returns more snippets than exact, so it costs more tokens and cites more often:
+  that trade-off is the point of the comparison, not a defect.
+- A "correct" answer means the right note came first; it does not mean the agent answered
+  well. The agent's prose is out of scope here.

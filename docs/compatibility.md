@@ -11,7 +11,9 @@
 | git | 2.53.0 | reference host |
 | Hermes Agent | v0.23.6 (2026.9.24, stable) | reference host |
 | Qdrant | existing instance answering `/healthz` | reference host |
-| Qdrant image | `qdrant/qdrant:v1.20.3` | CI job `integration-qdrant`, ephemeral runner (collection creation, read-only key denied on write) |
+| Qdrant image | `qdrant/qdrant:v1.20.3` | CI job `integration-qdrant`, ephemeral runner (collection creation, read-only key denied on write, end-to-end ingest/search/verify, benchmark) |
+| MCP client | `mcp==2.3.0` (development dependency) | test suite, real stdio session against the shipped server |
+| Hermes Agent | `hermes-agent[mcp]==0.15.2` (pinned, CI only) | CI job `hermes-e2e`: `hermes mcp add`, two `hermes -z` sessions, deterministic stub model |
 
 CI matrix (`.github/workflows/ci.yml`): Python **3.11, 3.12, 3.13** on
 `ubuntu-latest`, lint + tests + full-history secret scan. Results are visible in the
@@ -37,7 +39,11 @@ If you run it elsewhere, say so in an issue with the measured result: an honest
   milestone 3. An empty tag remains valid and makes `plan` mark the stack as blocked,
   which is what an unconfigured installation sees.
 - The collection dimension stays unpinned (`[index] vector_size = 0`) until the embedding
-  model is chosen; `apply` records the collection step as deferred rather than guessing.
+  model is chosen; `apply` records the collection step as deferred and `ingest` refuses to
+  run, rather than guessing a dimension.
+- The only embedding shipped is `hashing-v1`, a local lexical vectoriser (no model
+  download, no network, no cost). A neural model is a drop-in replacement at
+  `embedding.embed()` but needs a new collection and a re-index, documented as a migration.
 - The embedding model is pinned at the same time, because the collection's vector size
   depends on it. Changing the model means a new collection and a full re-index — that
   will be documented as a migration, not a silent upgrade.

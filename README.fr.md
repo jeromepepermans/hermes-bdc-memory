@@ -7,10 +7,11 @@ les notes arrivent par une ingestion brute autorisée, deviennent un wiki Markdo
 compatible Obsidian accompagné d'un registre, sont indexées dans Qdrant, et sont
 retrouvées via un serveur MCP **en lecture seule** qui renvoie toujours sa source.
 
-> **État : jalon 2 sur 4.** `doctor` (détection en lecture seule), `plan` (simulation
-> avec diffs) et `apply` (installation idempotente, sauvegarde avant écriture) existent.
-> `verify`, `backup`/`restore`/`rollback` et l'ingestion vers Qdrant sont prévues, pas
-> implémentées. **Rien ici n'est prêt pour la publication, et rien n'a encore été
+> **État : jalon 3 sur 4.** Détection (`doctor`), planification (`plan`), installation
+> sauvegardée (`apply`), ingestion (`ingest`), recherche hybride (`search`), serveur MCP
+> en lecture seule (`mcp`), vérification (`verify`) et restauration (`restore`,
+> `rollback`) existent. Le jalon 4 est la préparation de publication : benchmark mesuré,
+> tag, notes de version. **Rien ici n'est prêt pour la publication, et rien n'a encore été
 > éprouvé sur une installation de production.**
 
 Projet indépendant. Ce n'est **pas** une intégration officielle de Hermes, et il
@@ -70,8 +71,8 @@ Détails : [docs/architecture.md](docs/architecture.md).
 |---|---|---|
 | 1 | Squelette propre, README bilingue, `doctor`, `plan` | **livré** (0.1.0) |
 | 2 | `apply` (idempotent, sauvegardé), manifeste persistant, collection Qdrant, snippet d'enregistrement MCP | **livré en 0.2.0** sur la branche `feat/milestone-2-apply`, en attente de revue ; l'enregistrement MCP reste une étape manuelle |
-| 3 | `verify` (ingestion et récupération réelles), `backup` / `restore` / `rollback`, répétition d'interruption | prévu |
-| 4 | Publication : benchmark, runbook, compatibilité, mise en ligne | prévu |
+| 3 | Ingestion (raw → wiki → registre → Qdrant), recherche hybride, serveur MCP, `verify`, `restore` / `rollback` | **livré en 0.3.0** sur la branche `feat/milestone-3-ingestion`, en attente de revue |
+| 4 | Préparation de publication : benchmark mesuré, notes de version, tag | notes préparées, **aucun tag créé** |
 
 Les versions de l'image de conteneur et du modèle d'embedding sont volontairement
 **vides** tant qu'elles ne sont pas testées. `apply` refusera de tirer une image non
@@ -141,6 +142,87 @@ hermes-bdc-memory apply --config <fichier> --start-services --approve sha256:...
 humaine, décrite dans
 [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
 
+Le digest est lié à l'état de l'hôte : un `apply` qui écrit des fichiers le change.
+Relancez `plan` ensuite, et approuvez ce nouveau digest avant `--start-services`.
+
+## Ingestion, recherche, vérification (jalon 3)
+
+```bash
+hermes-bdc-memory ingest  --config <fichier>   # raw -> wiki -> registre -> Qdrant
+hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <fichier>
+hermes-bdc-memory verify  --config <fichier>   # registre, empreintes, index, recherche, MCP
+hermes-bdc-memory mcp     --config <fichier>   # serveur MCP en lecture seule sur stdio
+hermes-bdc-memory rollback --config <fichier>  # restaure la sauvegarde la plus récente
+```
+
+**L'ingestion** lit `vault/raw/`, écrit `vault/wiki/<id>.md`, un enregistrement JSON Lines
+par note dans le registre, et un point par fragment dans Qdrant. L'intake est un contrat
+de fichiers : tout ce qui dépose un fichier Markdown là est un producteur valide —
+`scripts/scrib_producer.py` est celui de référence (écriture atomique, refus des
+collisions). Une note est ignorée
+quand son empreinte de corps et la version d'embedding n'ont pas changé : une seconde
+ingestion n'indexe rien. Le registre est écrit après chaque note, donc une interruption
+laisse un état cohérent et la relance reprend. Une note supprimée de `raw/` voit ses
+points et sa copie wiki élagués ; `raw/` n'est jamais modifié.
+
+**La recherche** est « lecture d'abord » : `get_note` lit le fichier. Quand la note est
+inconnue, `search` fusionne un balayage lexical et une recherche vectorielle, et renvoie
+pour chaque résultat l'identifiant de note, le chemin source, les offsets de fragment et
+un extrait centré sur le terme trouvé. Deux règles d'honnêteté sont tenues par le code :
+aucun résultat sans source, et `found: false` quand aucun signal ne dépasse `min_score` —
+y compris pour les questions auxquelles le corpus ne répond pas.
+
+**MCP** expose quatre outils en lecture seule sur stdio, lancés avec la seule clé Qdrant
+de lecture. C'est le même chemin que `verify` exerce, et la suite de tests le prouve avec
+une vraie session client MCP :
+
+```json
+{
+  "mcpServers": {
+    "bdc-memory": {
+      "command": "hermes-bdc-memory",
+      "args": ["mcp", "--config", "<votre-home>/.config/hermes-bdc-memory/config.toml"],
+      "env": { "BDC_MEMORY_QDRANT_READONLY_KEY": "<clé lecture seule>" }
+    }
+  }
+}
+```
+
+Remplacez `<votre-home>` par le chemin absolu de votre dossier personnel. L'enregistrer
+dans votre profil Hermes est une étape humaine : `apply` ne modifie jamais ce fichier.
+
+### Prouvé avec Hermes Agent lui-même
+
+`scripts/hermes_e2e.py` installe un **vrai Hermes Agent épinglé** dans un `HERMES_HOME`
+jetable, enregistre ce serveur MCP via `hermes mcp add`, pointe le modèle sur un stub
+local déterministe (aucune clé, aucun réseau, aucun frais) qui émet toujours un appel
+`search_memory`, et lance `hermes -z` deux fois. Ce qui est prouvé, sur un runner Ubuntu
+éphémère avec un vrai conteneur Qdrant :
+
+| Vérification | Preuve |
+|---|---|
+| Hermes découvre les outils | `hermes mcp add` affiche les 4 outils et enregistre la config |
+| Hermes appelle l'outil lui-même | le modèle stub reçoit `mcp_bdc_memory_search_memory` en `tool_calls` |
+| le résultat revient dans Hermes | le résultat d'outil contient `note-001` et son chemin `.md` |
+| la mémoire survit à un redémarrage | une seconde ingestion est un no-op, le registre garde les notes |
+| une nouvelle session se souvient | un processus `hermes -z` neuf appelle l'outil et obtient `note-002` |
+
+Fixtures synthétiques, aucun secret, aucun frais. Le modèle est un stub : cela prouve la
+plomberie et le contrat d'outil, pas la qualité d'une réponse.
+
+**Interface Scrib → raw** : il n'y a pas d'appel à une API Scrib. Le contrat est un
+dépôt de fichiers dans `[paths] raw` ; Scrib en est un producteur autorisé. Les fixtures
+simulent ce dépôt, le Scrib réel n'est pas testé ici — voir
+[docs/scrib-intake.md](docs/scrib-intake.md).
+
+**La vérification** échoue franchement au lieu d'annoncer un succès : fichier de note
+absent, empreinte incohérente, index vide ou incohérent, cas de recherche qui rate sa
+note, question qui aurait dû répondre « introuvable », ou liste d'outils MCP cassée.
+
+**La restauration** recopie les octets d'une sauvegarde, refuse un fichier édité depuis
+`apply`, refuse quand aucun manifeste ne prouve que le fichier actuel est le nôtre, et
+n'efface jamais rien.
+
 ## Configuration
 
 [`config.example.toml`](config.example.toml) est complet et ne contient **aucun secret** —
@@ -192,9 +274,27 @@ Voir [docs/compatibility.md](docs/compatibility.md).
 
 ## Benchmark
 
-Méthodologie seulement, aucun chiffre publié à ce stade : [docs/benchmark.md](docs/benchmark.md).
-Les résultats, quand ils existeront, seront publiés en latence mesurée (p50/p95), tokens
-d'entrée, qualité et exactitude des citations, corpus et versions — sans garantie implicite.
+`scripts/benchmark.py` ingère le corpus synthétique dans une collection jetable, passe les
+sept questions dans les deux modes, et publie la latence mesurée (p50/p95 sur N
+répétitions), l'exactitude, la précision des citations et les tokens d'entrée estimés. Il
+tourne en CI contre un vrai Qdrant et dépose `benchmark.json` en artefact ; le tableau de
+[docs/benchmark.md](docs/benchmark.md) est rempli depuis cet artefact.
+
+Explicitement **non mesurés** : la qualité des réponses et le taux d'hallucination (aucun
+modèle de langage n'est appelé), le coût de génération, la latence réseau distante, le
+démarrage du conteneur, les corpus plus gros que les six notes synthétiques, et la qualité
+d'un embedding neuronal. `hashing-v1` est un vectoriseur local et lexical, à coût nul par
+construction — pas une estimation.
+
+Mesuré sur le runner CI (commit `8435f1b`, run 47587745808), corpus synthétique, vrai
+Qdrant v1.20.3 en conteneur éphémère, 20 répétitions par question :
+
+| Mode | p50 | p95 | Correct | Précision des citations | Tokens/requête (est.) |
+|---|---|---|---|---|---|
+| exact | 0,52 ms | 0,92 ms | 7/7 | 0,86 | 63,6 |
+| hybride | 1,53 ms | 1,83 ms | 7/7 | 1,00 | 325,9 |
+
+Aucun chiffre ne constitue une garantie.
 
 ## Dépannage
 
@@ -211,6 +311,21 @@ d'entrée, qualité et exactitude des citations, corpus et versions — sans gar
 | `apply` → `[refuse] ... digest does not match` | l'hôte ou la configuration a changé depuis l'approbation ; relisez `plan` |
 | `apply` → `[defer] collection: vector_size is 0` | normal : le modèle d'embedding n'est pas encore épinglé |
 | `apply` → `[adopt]` | un fichier écrit par apply existe mais le manifeste a été perdu ; le contenu identique est adopté, rien n'est réécrit |
+
+## Confidentialité
+
+- Tout tourne sur votre hôte : aucune télémétrie, aucun appel cloud, aucun
+  téléchargement de modèle. L'embedding est calculé localement à partir de votre texte.
+- Le seul appel réseau va à votre Qdrant, en loopback par défaut.
+- La configuration contient des **noms** de variables d'identifiants, jamais les
+  valeurs ; le serveur MCP est lancé avec la clé en lecture seule et ne peut pas écrire.
+- Les journaux portent des événements et des identifiants de notes, jamais le corps des
+  notes.
+- `doctor` affiche chemins et compteurs, jamais le contenu — relisez sa sortie avant de la
+  publier, elle nomme vos dossiers.
+- Le contrat du producteur, et son seul vrai risque (fichier partiel), sont décrits dans
+  [docs/scrib-intake.md](docs/scrib-intake.md) ; un producteur de référence correct est
+  `scripts/scrib_producer.py`.
 
 ## Contribution
 

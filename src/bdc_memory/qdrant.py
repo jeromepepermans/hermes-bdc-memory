@@ -14,6 +14,7 @@ Design rules:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import urllib.error
@@ -53,6 +54,8 @@ class Client:
     # repr=False: a dataclass repr would print the key into logs and tracebacks.
     api_key: str | None = field(default=None, repr=False)
     timeout: float = 5.0
+    # Only the data methods need a collection; the admin methods take a spec.
+    collection: str | None = None
 
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, Any]:
         base = self.url.rstrip("/")
@@ -90,6 +93,11 @@ class Client:
         result = payload.get("result") if isinstance(payload, dict) else None
         return result if isinstance(result, dict) else None
 
+    def point_id(self, note_id: str, chunk_index: int, sha256: str) -> int:
+        """Stable unsigned point id (Qdrant accepts integers below 2**63)."""
+        digest = hashlib.sha256(f"{note_id}:{chunk_index}:{sha256}".encode()).digest()
+        return int.from_bytes(digest[:8], "big") & ((1 << 63) - 1)
+
     def create_collection(self, spec: CollectionSpec) -> None:
         body = {"vectors": {"size": spec.vector_size, "distance": spec.distance}}
         status, payload = self._request(
@@ -98,6 +106,43 @@ class Client:
         if status not in (200, 201):
             reason = payload.get("status", {}).get("error") if isinstance(payload, dict) else ""
             raise QdrantError(f"creating collection {spec.name} failed with HTTP {status}: {reason}")
+
+    def upsert(self, points: list[dict[str, Any]]) -> None:
+        """Upsert points; each point is ``{"id", "vector", "payload"}``."""
+        if not points:
+            return
+        status, payload = self._request("PUT", f"/collections/{self._collection_path()}/points?wait=true",
+                                        {"points": points})
+        if status not in (200, 201):
+            raise QdrantError(f"upsert failed with HTTP {status}: {_error(payload)}")
+
+    def delete_note(self, note_id: str) -> None:
+        """Delete every point of one note. Idempotent: deleting nothing is a success."""
+        body = {"filter": {"must": [{"key": "note_id", "match": {"value": note_id}}]}}
+        status, payload = self._request(
+            "POST", f"/collections/{self._collection_path()}/points/delete?wait=true", body
+        )
+        if status not in (200, 201):
+            raise QdrantError(f"delete failed with HTTP {status}: {_error(payload)}")
+
+    def search(self, vector: list[float], limit: int) -> list[dict[str, Any]]:
+        body = {"vector": vector, "limit": limit, "with_payload": True}
+        status, payload = self._request(
+            "POST", f"/collections/{self._collection_path()}/points/search", body
+        )
+        if status != 200:
+            raise QdrantError(f"search failed with HTTP {status}: {_error(payload)}")
+        result = payload.get("result") if isinstance(payload, dict) else None
+        return result if isinstance(result, list) else []
+
+    def count(self) -> int:
+        collection = self.get_collection(self.collection or "")
+        if collection is None:
+            return 0
+        return int(collection.get("points_count") or 0)
+
+    def _collection_path(self) -> str:
+        return urllib.parse.quote(self.collection or "", safe="")
 
     def ensure_collection(self, spec: CollectionSpec) -> CollectionState:
         """Create the collection once; never recreate one that exists."""
@@ -117,6 +162,13 @@ class Client:
             f"configuration asks for size={spec.vector_size} distance={spec.distance}",
             existing,
         )
+
+
+def _error(payload: dict[str, Any]) -> str:
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if isinstance(status, dict):
+        return str(status.get("error", ""))[:200]
+    return ""
 
 
 def _parse(raw: str) -> dict[str, Any]:
@@ -157,7 +209,12 @@ def client_for(cfg: Config, role: str, timeout: float | None = None) -> Client:
     else:
         raise ValueError(f"unknown role {role!r}: expected 'read' or 'write'")
     key = os.environ.get(env_name) or None
-    return Client(cfg.qdrant.url, key, timeout if timeout is not None else cfg.checks.http_timeout_seconds)
+    return Client(
+        cfg.qdrant.url,
+        key,
+        timeout if timeout is not None else cfg.checks.http_timeout_seconds,
+        cfg.qdrant.collection,
+    )
 
 
 def key_present(cfg: Config, role: str) -> bool:

@@ -144,6 +144,29 @@ def healthy_qdrant(monkeypatch):
     return fake
 
 
+@pytest.fixture
+def corpus_env(tmp_path, monkeypatch):
+    """A synthetic vault built from the fixtures, ingested into a stub Qdrant."""
+    import shutil
+
+    from stub_qdrant import READ_KEY, WRITE_KEY, StubQdrant
+
+    from bdc_memory import ingest as ingest_mod
+
+    env = SyntheticEnv(tmp_path / "corpus-host").create(with_notes=0)
+    for note in sorted((ROOT / "fixtures" / "synthetic" / "corpus").glob("*.md")):
+        shutil.copy2(note, env.raw / note.name)
+
+    with StubQdrant() as stub:
+        env.write_config(qdrant_url=stub.url, vector_size=384)
+        monkeypatch.setenv("BDC_TEST_WRITE_KEY", WRITE_KEY)
+        monkeypatch.setenv("BDC_TEST_READONLY_KEY", READ_KEY)
+        cfg = env.cfg
+        report = ingest_mod.run(cfg)
+        assert not report.errors, report.errors
+        yield env, stub, cfg
+
+
 @pytest.fixture(scope="session")
 def corpus_dir() -> Path:
     return ROOT / "fixtures" / "synthetic" / "corpus"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -41,6 +42,24 @@ def test_doctor_runs_on_a_synthetic_host(synthetic_env):
     assert proc.returncode in (0, 2), proc.stderr
     assert "read-only" in proc.stdout
     assert "summary:" in proc.stdout
+
+
+def test_ingest_search_and_verify_entry_points(corpus_env):
+    """The commands a human actually types, on an ingested synthetic corpus."""
+    env, _stub, _cfg = corpus_env
+    search = run_cli("search", "longueur totale de la flute Mireille", "--config", str(env.config_path), "--json")
+    assert search.returncode == 0, search.stderr
+    payload = json.loads(search.stdout)
+    assert payload["found"] is True
+    assert payload["hits"][0]["path"] == "note-001.md"
+
+    verify = run_cli("verify", "--config", str(env.config_path), "--json")
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    assert json.loads(verify.stdout)["ok"] is True
+
+    ingest = run_cli("ingest", "--config", str(env.config_path), "--dry-run", "--json")
+    assert ingest.returncode == 0, ingest.stderr
+    assert json.loads(ingest.stdout)["dry_run"] is True
 
 
 def test_plan_no_diff_hides_hunks(synthetic_env):

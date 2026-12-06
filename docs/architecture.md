@@ -49,11 +49,25 @@ flowchart TB
 | `doctor` | 1 ✓ | host, paths, ports, `/healthz` | nothing |
 | `plan` | 1 ✓ | same, plus current file contents | nothing (except `--output`) |
 | `apply` | 2 ✓ | plan, current files, manifest | config, compose file, manifest, backup copies |
-| Qdrant client | 2 ✓ | `/healthz`, collection config | one collection, created once |
-| ingest | 3 | `vault/raw`, `vault/wiki`, registry | wiki, registry, Qdrant |
-| MCP Lite | 3 | Qdrant (read-only key), wiki | nothing |
-| `verify` | 3 | everything above | test collection / temp notes only |
-| `backup` / `restore` / `rollback` | 3 | archive | archive, restored files |
+| Qdrant client | 2 ✓ | `/healthz`, collection config, points, search | one collection, created once |
+| ingest | 3 ✓ | `vault/raw`, registry | wiki, registry, Qdrant points |
+| MCP Lite | 3 ✓ | Qdrant (read-only key), wiki, registry | nothing |
+| `verify` | 3 ✓ | everything above | nothing (read-only) |
+| `restore` / `rollback` | 3 ✓ | backup archive, manifest | restored files, manifest |
+
+## Proven behaviour (0.3.0)
+
+| Property | Test |
+|---|---|
+| Re-ingesting an unchanged vault indexes nothing | `test_ingest.py::test_second_ingest_is_a_no_op` |
+| A changed note does not duplicate its points | `test_ingest.py::test_changed_note_is_reindexed_without_duplicates` |
+| A removed note is pruned from index and wiki, never from raw | `test_ingest.py::test_removed_note_is_pruned` |
+| A failure mid-ingestion keeps earlier notes committed | `test_ingest.py::test_registry_is_resumable_after_a_partial_failure` |
+| Seven synthetic questions, two without an answer | `test_search.py::test_every_fixture_question_behaves` |
+| A hit never exists without a source path | `test_search.py::test_hits_always_carry_a_source` |
+| A dead Qdrant degrades, it does not lie | `test_search.py::test_unavailable_qdrant_degrades_instead_of_failing` |
+| A real MCP client can search and gets the path | `test_mcp.py::test_a_real_mcp_client_session` |
+| The read-only key cannot create a collection | `test_live.py::test_live_read_only_key_cannot_write` (CI, real Qdrant) |
 
 ## Retrieval contract
 

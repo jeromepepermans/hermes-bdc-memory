@@ -82,12 +82,93 @@ jobs:
           done
           echo "qdrant did not answer /healthz" >&2
           exit 1
-      - name: Collection creation and read-only enforcement
+      - name: Live tests (client, end-to-end ingest/search/verify)
         env:
           BDC_TEST_QDRANT_URL: http://127.0.0.1:6333
           BDC_TEST_QDRANT_WRITE_KEY: ci-synthetic-write-key
           BDC_TEST_QDRANT_READ_KEY: ci-synthetic-read-key
         run: python -m pytest -q -m qdrant_live
+      - name: Benchmark (synthetic corpus, measured on this runner)
+        env:
+          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
+          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
+        run: |
+          python scripts/benchmark.py --config config.example.toml --repetitions 20 --json             --out benchmark.json
+          cat benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: benchmark.json
+          retention-days: 14
+
+  hermes-e2e:
+    name: hermes agent end-to-end (pinned, ephemeral)
+    runs-on: ubuntu-latest
+    # A real, pinned Hermes Agent in a throwaway HERMES_HOME, talking to this project's
+    # MCP server. The model is a deterministic local stub: no key, no network, no cost.
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.3
+        ports:
+          - 6333:6333
+        env:
+          QDRANT__SERVICE__API_KEY: ci-synthetic-write-key
+          QDRANT__SERVICE__READ_ONLY_API_KEY: ci-synthetic-read-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the project and a pinned Hermes Agent
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install "hermes-agent[mcp]==0.15.2"
+      - name: Wait for Qdrant
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:6333/healthz > /dev/null; then
+              echo "qdrant ready after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "qdrant did not answer /healthz" >&2
+          exit 1
+      - name: Hermes calls the memory tools (two sessions)
+        env:
+          BDC_E2E_QDRANT_URL: http://127.0.0.1:6333
+          BDC_E2E_WRITE_KEY: ci-synthetic-write-key
+          BDC_E2E_READONLY_KEY: ci-synthetic-read-key
+        run: python scripts/hermes_e2e.py --json | tee hermes-e2e.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hermes-e2e
+          path: hermes-e2e.json
+          retention-days: 14
+
+  quickstart:
+    name: quickstart (README, verbatim)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The two README commands
+        run: |
+          python3 skills/hermes-bdc-memory/scripts/doctor.py --config config.example.toml
+          python3 skills/hermes-bdc-memory/scripts/plan.py --config config.example.toml
+      - name: The optional package install, from a clean wheel build
+        run: |
+          python3 -m venv .quickstart-venv
+          . .quickstart-venv/bin/activate
+          pip install --upgrade pip
+          pip install .
+          hermes-bdc-memory --version
+          hermes-bdc-memory doctor --config config.example.toml --json | python3 -m json.tool > /dev/null
+          test -f README.fr.md
 
   secret-scan:
     name: secret scan (full history)
