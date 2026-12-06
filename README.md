@@ -199,7 +199,9 @@ hermes-bdc-memory rollback --config <file>     # restore the most recent backup
 ```
 
 **Ingestion** reads `vault/raw/`, writes `vault/wiki/<id>.md`, one JSON Lines record per
-note in the registry, and one point per chunk in Qdrant. A note is skipped when its body
+note in the registry, and one point per chunk in Qdrant. The intake is a file contract:
+anything that writes a Markdown file there is a valid producer —
+`scripts/scrib_producer.py` is the reference one (atomic write, refuses collisions). A note is skipped when its body
 hash and embedding version are unchanged, so a second `ingest` indexes nothing. The
 registry is written after every note: an interruption leaves a consistent state and the
 next run resumes. A note removed from `raw/` has its points and its wiki copy pruned;
@@ -340,6 +342,20 @@ No guarantee is implied by any of these numbers.
 | `apply` → `[refuse] ... digest does not match` | the host state or the configuration changed since you approved; re-read `plan` |
 | `apply` → `[defer] collection: vector_size is 0` | expected: the embedding model is not pinned yet |
 | `apply` → `[adopt]` | a file apply had written exists but the manifest was lost; identical content is adopted, nothing is rewritten |
+
+## Privacy
+
+- Everything runs on your host: no telemetry, no cloud call, no model download. The
+  embedding is computed locally from your text.
+- The only network call is to your Qdrant, loopback by default.
+- Configuration holds credential **variable names**, never values; the MCP server is
+  started with the read-only key and cannot write.
+- Logs carry events and note ids, never note bodies.
+- `doctor` prints paths and counts, never note content — still read its output before
+  publishing it, it names your directories.
+- The producer contract, and its one real risk (a partial file), are described in
+  [docs/scrib-intake.md](docs/scrib-intake.md); a correct reference producer is
+  `scripts/scrib_producer.py`.
 
 ## Contributing
 

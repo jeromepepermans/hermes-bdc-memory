@@ -156,7 +156,10 @@ hermes-bdc-memory rollback --config <fichier>  # restaure la sauvegarde la plus 
 ```
 
 **L'ingestion** lit `vault/raw/`, écrit `vault/wiki/<id>.md`, un enregistrement JSON Lines
-par note dans le registre, et un point par fragment dans Qdrant. Une note est ignorée
+par note dans le registre, et un point par fragment dans Qdrant. L'intake est un contrat
+de fichiers : tout ce qui dépose un fichier Markdown là est un producteur valide —
+`scripts/scrib_producer.py` est celui de référence (écriture atomique, refus des
+collisions). Une note est ignorée
 quand son empreinte de corps et la version d'embedding n'ont pas changé : une seconde
 ingestion n'indexe rien. Le registre est écrit après chaque note, donc une interruption
 laisse un état cohérent et la relance reprend. Une note supprimée de `raw/` voit ses
@@ -308,6 +311,21 @@ Aucun chiffre ne constitue une garantie.
 | `apply` → `[refuse] ... digest does not match` | l'hôte ou la configuration a changé depuis l'approbation ; relisez `plan` |
 | `apply` → `[defer] collection: vector_size is 0` | normal : le modèle d'embedding n'est pas encore épinglé |
 | `apply` → `[adopt]` | un fichier écrit par apply existe mais le manifeste a été perdu ; le contenu identique est adopté, rien n'est réécrit |
+
+## Confidentialité
+
+- Tout tourne sur votre hôte : aucune télémétrie, aucun appel cloud, aucun
+  téléchargement de modèle. L'embedding est calculé localement à partir de votre texte.
+- Le seul appel réseau va à votre Qdrant, en loopback par défaut.
+- La configuration contient des **noms** de variables d'identifiants, jamais les
+  valeurs ; le serveur MCP est lancé avec la clé en lecture seule et ne peut pas écrire.
+- Les journaux portent des événements et des identifiants de notes, jamais le corps des
+  notes.
+- `doctor` affiche chemins et compteurs, jamais le contenu — relisez sa sortie avant de la
+  publier, elle nomme vos dossiers.
+- Le contrat du producteur, et son seul vrai risque (fichier partiel), sont décrits dans
+  [docs/scrib-intake.md](docs/scrib-intake.md) ; un producteur de référence correct est
+  `scripts/scrib_producer.py`.
 
 ## Contribution
 

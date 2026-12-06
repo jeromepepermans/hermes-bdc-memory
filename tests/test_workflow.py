@@ -91,3 +91,68 @@ def test_rollback_works_from_a_new_process(synthetic_env):
     assert rolled.returncode == 0, rolled.stdout + rolled.stderr
     assert synthetic_env.cfg.config_target.read_bytes() == original
     assert b"8801" not in synthetic_env.cfg.config_target.read_bytes()
+
+
+def test_the_reference_producer_writes_atomically_and_refuses_collisions(tmp_path, monkeypatch):
+    with _env(tmp_path, monkeypatch) as (env, _stub, cfg):
+        body = tmp_path / "body.md"
+        body.write_text("# Note du producteur\n\nLe contenu vient d'un fichier.\n", encoding="utf-8")
+        producer = ROOT / "scripts" / "scrib_producer.py"
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [sys.executable, str(producer), "--raw", str(env.raw), *args],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        first = run("--file", str(body), "--id", "note-100", "--title", "Note", "--lang", "fr")
+        assert first.returncode == 0, first.stderr
+        assert (env.raw / "note-100.md").is_file()
+        assert not list(env.raw.glob(".*.tmp")), "no temporary file may survive"
+
+        report = ingest.run(cfg)
+        assert report.indexed == 1
+        assert "note-100" in registry.load(cfg.resolved(cfg.paths.registry))
+
+        collision = run("--file", str(body), "--id", "note-100")
+        assert collision.returncode == 3
+        assert "already exists" in collision.stderr
+
+        body.write_text("# Note du producteur\n\nContenu remplacé.\n", encoding="utf-8")
+        replaced = run("--file", str(body), "--id", "note-100", "--replace")
+        assert replaced.returncode == 0
+        assert ingest.run(cfg).indexed == 1  # content changed -> one re-index, no duplicate
+        assert not list(env.raw.glob(".*.tmp"))
+
+
+def test_a_backup_restores_after_the_work_dir_is_lost(synthetic_env, tmp_path):
+    """A backup kept off-box must rebuild a clean work directory, not only patch one.
+
+    Restore is byte-faithful: it writes back the absolute paths recorded in
+    ``pre-state.json``. That is why the check below wipes the work directory and
+    restores into the same layout, which is what re-installing on a host looks like.
+    """
+    import shutil
+
+    from bdc_memory import apply as apply_mod
+    from bdc_memory import state
+
+    synthetic_env.write_config(qdrant_tag="v1.20.3-test")
+    assert apply_mod.run(synthetic_env.cfg).status == "applied"
+    work = synthetic_env.cfg.resolved(synthetic_env.cfg.paths.work_dir)
+    original = synthetic_env.cfg.config_target.read_bytes()
+
+    synthetic_env.write_config(qdrant_tag="v1.20.3-test", port=8801)
+    apply_mod.run(synthetic_env.cfg)
+    backup = state.list_backups(work)[0]
+    offsite = tmp_path / "offsite-backup"
+    shutil.copytree(backup, offsite)
+
+    shutil.rmtree(work)  # the installation is gone, the off-box backup is not
+    assert not work.exists()
+
+    report = state.restore_backup(offsite, work, None)
+    assert report.ok, report.as_dict()
+    assert synthetic_env.cfg.config_target.read_bytes() == original

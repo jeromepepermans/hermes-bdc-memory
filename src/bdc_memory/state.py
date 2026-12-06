@@ -301,8 +301,14 @@ def restore_backup(backup_dir: Path, work_dir: Path, manifest: dict[str, Any] | 
         source = Path(entry["source"])
         copy = Path(entry["copy"])
         if not copy.is_file():
-            report.missing.append(str(copy))
-            continue
+            # A backup moved to another disk keeps its files under ./files: resolve by
+            # name instead of trusting the absolute path recorded on the source host.
+            moved = backup_dir / "files" / copy.name
+            if moved.is_file():
+                copy = moved
+            else:
+                report.missing.append(str(copy))
+                continue
         recorded = (manifest or {}).get("files", {}).get(str(source), {}).get("sha256")
         if source.exists():
             current = sha256_file(source)

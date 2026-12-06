@@ -148,6 +148,28 @@ jobs:
           path: hermes-e2e.json
           retention-days: 14
 
+  quickstart:
+    name: quickstart (README, verbatim)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The two README commands
+        run: |
+          python3 skills/hermes-bdc-memory/scripts/doctor.py --config config.example.toml
+          python3 skills/hermes-bdc-memory/scripts/plan.py --config config.example.toml
+      - name: The optional package install, from a clean wheel build
+        run: |
+          python3 -m venv .quickstart-venv
+          . .quickstart-venv/bin/activate
+          pip install --upgrade pip
+          pip install .
+          hermes-bdc-memory --version
+          hermes-bdc-memory doctor --config config.example.toml --json | python3 -m json.tool > /dev/null
+          test -f README.fr.md
+
   secret-scan:
     name: secret scan (full history)
     runs-on: ubuntu-latest

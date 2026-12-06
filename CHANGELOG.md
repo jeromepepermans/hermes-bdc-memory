@@ -14,10 +14,14 @@ Semantic Versioning once it has a public API.
 - Milestone 4: measured benchmark, production runbook, compatibility matrix,
   release checklist.
 
-## [0.3.0] — unreleased (branch `feat/milestone-3-ingestion`)
+## [0.3.0] — 2026-12-06
 
-Milestone 3: ingestion, hybrid retrieval, MCP server, verification, restore. Still
-not a release: no tag, no deployment, no production installation.
+First public, installable release under MIT. It is a working pipeline with a
+synthetic corpus, an ephemeral-runner test suite and a real Hermes Agent tool call;
+it is **not** a production-proven installation, and the limits below are part of
+the release, not fine print.
+
+Milestone 3: ingestion, hybrid retrieval, MCP server, verification, restore.
 
 ### Added
 - `ingest`: raw → wiki → registry → Qdrant. Incremental (hash + embedding version),

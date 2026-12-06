@@ -1,7 +1,20 @@
-# Release notes — 0.3.0 (prepared, not tagged)
+# Release notes — 0.3.0
 
-Status: **prepared**. No tag, no GitHub release, no deployment. This file records what a
-0.3.0 release would contain and what still blocks it.
+Status: **released** (2026-12-06, MIT). Installable from the tag, no deployment, no
+production support claimed.
+
+## Install
+
+```bash
+git clone --branch v0.3.0 https://github.com/jeromepepermans/hermes-bdc-memory.git
+cd hermes-bdc-memory
+python3 skills/hermes-bdc-memory/scripts/doctor.py --config config.example.toml
+python3 skills/hermes-bdc-memory/scripts/plan.py   --config config.example.toml
+# optional: the packaged CLI
+python3 -m venv .venv && . .venv/bin/activate && pip install .
+```
+
+Requires Python 3.11+. Docker is only needed if you let the project run its own Qdrant.
 
 ## What would ship
 
@@ -18,7 +31,7 @@ Status: **prepared**. No tag, no GitHub release, no deployment. This file record
   a measured table produced by CI.
 - MIT licence.
 
-## What still blocks a release
+## Limits of this release (read these)
 
 1. **Not tested on a real, pre-existing installation.** Every rehearsal so far ran on a
    synthetic host and an ephemeral runner.
@@ -37,13 +50,14 @@ Status: **prepared**. No tag, no GitHub release, no deployment. This file record
 Semantic versioning from the first tag. Breaking changes before 1.0.0 are allowed but must
 be listed here with the migration path.
 
-## How to cut the tag (when approved)
+## How this tag was cut
 
 ```bash
 git switch main && git pull
-git tag -s v0.3.0 -m "hermes-bdc-memory 0.3.0"
+git tag -a v0.3.0 -m "hermes-bdc-memory 0.3.0"
 git push origin v0.3.0
 ```
 
-Not done: the owner has not approved a release, and a tag would make the "not release
-ready" warning above false.
+The tag is annotated and unsigned: no maintainer signing key is published with this
+repository. If you need signed tags, verify the commit hash against the one in the
+release page instead.
