@@ -52,18 +52,30 @@ Two modes are compared on the same fixtures and the same collection:
 Measured on the CI runner, not on the author's machine — see the `benchmark` artifact of
 the run referenced below. The table is filled from the artifact, never typed by hand.
 
+Run: CI `integration-qdrant` on commit `8435f1b`, run
+[47587745808](https://github.com/jeromepepermans/hermes-bdc-memory/actions/runs/47587745808),
+artifact `benchmark` (`benchmark.json`).
+
 | Field | Value |
 |---|---|
-| Run | CI `integration-qdrant`, commit `PENDING` |
-| Host | GitHub-hosted `ubuntu-latest`, ephemeral |
-| Qdrant | `qdrant/qdrant:v1.20.3`, container, loopback |
-| Corpus | 6 notes, 7 chunks, fr/en/de/es/it + mixed |
-| Embedding | `hashing-v1/384` |
+| Host | GitHub-hosted `ubuntu-latest`, ephemeral runner, Linux 7.0.0-1020-azure x86_64 |
+| Python | 3.11.18 |
+| Qdrant | `qdrant/qdrant:v1.20.3`, container, loopback `127.0.0.1:6333` |
+| Corpus | 6 notes, 7 chunks, languages de/en/es/fr/it + mixed |
+| Embedding | `hashing-v1/384` (local, no download, no network) |
+| Ingest | 0.088 s for 6 notes (68.2 notes/s), cold collection |
+| Repetitions | 20 per question, 7 questions |
 
 | Mode | p50 ms | p95 ms | Correct | Citation accuracy | Tokens/query (est.) |
 |---|---|---|---|---|---|
-| exact | _filled from CI_ | | | | |
-| hybrid | _filled from CI_ | | | | |
+| exact | 0.519 | 0.921 | 7/7 | 0.857 | 63.6 |
+| hybrid | 1.534 | 1.826 | 7/7 | 1.000 | 325.9 |
+
+Both modes get all seven questions right, including the two that must answer "not
+found". Hybrid costs roughly five times the tokens and cites the expected term every
+time; exact is three times faster and misses it on one case (the answer term sits outside
+the 240-character window it returns). That is the trade-off the comparison exists to
+show, not a hidden defect.
 
 ## Reading the numbers
 

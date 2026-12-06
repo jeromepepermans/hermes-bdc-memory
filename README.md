@@ -296,6 +296,14 @@ called), generation cost, remote network latency, container start-up, corpora la
 the six synthetic notes, and neural-embedding quality. `hashing-v1` is a local, lexical,
 zero-cost vectoriser: its cost is zero by construction, not an estimate.
 
+Measured on the CI runner (commit `8435f1b`, run 47587745808), synthetic corpus, real
+Qdrant v1.20.3 in an ephemeral container, 20 repetitions per question:
+
+| Mode | p50 | p95 | Correct | Citation accuracy | Tokens/query (est.) |
+|---|---|---|---|---|---|
+| exact | 0.52 ms | 0.92 ms | 7/7 | 0.86 | 63.6 |
+| hybrid | 1.53 ms | 1.83 ms | 7/7 | 1.00 | 325.9 |
+
 No guarantee is implied by any of these numbers.
 
 ## Troubleshooting

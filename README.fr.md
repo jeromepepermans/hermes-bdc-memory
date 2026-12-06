@@ -259,6 +259,14 @@ démarrage du conteneur, les corpus plus gros que les six notes synthétiques, e
 d'un embedding neuronal. `hashing-v1` est un vectoriseur local et lexical, à coût nul par
 construction — pas une estimation.
 
+Mesuré sur le runner CI (commit `8435f1b`, run 47587745808), corpus synthétique, vrai
+Qdrant v1.20.3 en conteneur éphémère, 20 répétitions par question :
+
+| Mode | p50 | p95 | Correct | Précision des citations | Tokens/requête (est.) |
+|---|---|---|---|---|---|
+| exact | 0,52 ms | 0,92 ms | 7/7 | 0,86 | 63,6 |
+| hybride | 1,53 ms | 1,83 ms | 7/7 | 1,00 | 325,9 |
+
 Aucun chiffre ne constitue une garantie.
 
 ## Dépannage
