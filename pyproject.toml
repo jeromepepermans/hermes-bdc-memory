@@ -1,6 +1,6 @@
 [project]
 name = "hermes-bdc-memory"
-version = "0.2.0"
+version = "0.3.0"
 description = "Self-hosted persistent memory for Hermes Agent: Scrib intake, Qdrant search, MCP Lite retrieval."
 readme = "README.md"
 license = { text = "MIT" }
@@ -24,7 +24,7 @@ classifiers = [
 hermes-bdc-memory = "bdc_memory.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest==8.3.4", "ruff==0.9.6"]
+dev = ["pytest==8.3.4", "ruff==0.9.6", "mcp==2.3.0"]
 
 [build-system]
 requires = ["setuptools>=68"]

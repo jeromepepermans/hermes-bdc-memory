@@ -70,6 +70,7 @@ class Retrieval:
     hybrid_candidates: int = 20
     context_budget_tokens: int = 6000
     exact_search: bool = True
+    min_score: float = 0.35
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,8 @@ class Index:
     vector_size: int = 0
     distance: str = "cosine"
     embedding_model: str = ""
+    chunk_size: int = 900
+    chunk_overlap: int = 120
 
 
 @dataclass(frozen=True)
@@ -247,10 +250,16 @@ def _validate(cfg: Config) -> None:
         raise ConfigError("[serve] port must be between 1 and 65535")
     if cfg.retrieval.context_budget_tokens < 500:
         raise ConfigError("[retrieval] context_budget_tokens must be >= 500")
+    if not 0.0 <= cfg.retrieval.min_score <= 1.0:
+        raise ConfigError("[retrieval] min_score must be between 0 and 1")
     if not 0 <= cfg.index.vector_size <= 65536:
         raise ConfigError("[index] vector_size must be between 0 and 65536 (0 = not pinned)")
     if cfg.index.distance not in DISTANCES:
         raise ConfigError(f"[index] distance must be one of {', '.join(sorted(DISTANCES))}")
+    if not 200 <= cfg.index.chunk_size <= 8000:
+        raise ConfigError("[index] chunk_size must be between 200 and 8000")
+    if not 0 <= cfg.index.chunk_overlap < cfg.index.chunk_size:
+        raise ConfigError("[index] chunk_overlap must be >= 0 and smaller than chunk_size")
 
 
 def render_toml(cfg: Config) -> str:
@@ -291,6 +300,7 @@ def render_toml(cfg: Config) -> str:
                 "hybrid_candidates": cfg.retrieval.hybrid_candidates,
                 "context_budget_tokens": cfg.retrieval.context_budget_tokens,
                 "exact_search": cfg.retrieval.exact_search,
+                "min_score": cfg.retrieval.min_score,
             },
         ),
         (
@@ -299,6 +309,8 @@ def render_toml(cfg: Config) -> str:
                 "vector_size": cfg.index.vector_size,
                 "distance": cfg.index.distance,
                 "embedding_model": cfg.index.embedding_model,
+                "chunk_size": cfg.index.chunk_size,
+                "chunk_overlap": cfg.index.chunk_overlap,
             },
         ),
         (

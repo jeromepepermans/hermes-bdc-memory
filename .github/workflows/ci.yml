@@ -82,12 +82,24 @@ jobs:
           done
           echo "qdrant did not answer /healthz" >&2
           exit 1
-      - name: Collection creation and read-only enforcement
+      - name: Live tests (client, end-to-end ingest/search/verify)
         env:
           BDC_TEST_QDRANT_URL: http://127.0.0.1:6333
           BDC_TEST_QDRANT_WRITE_KEY: ci-synthetic-write-key
           BDC_TEST_QDRANT_READ_KEY: ci-synthetic-read-key
         run: python -m pytest -q -m qdrant_live
+      - name: Benchmark (synthetic corpus, measured on this runner)
+        env:
+          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
+          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
+        run: |
+          python scripts/benchmark.py --config config.example.toml --repetitions 20 --json             --out benchmark.json
+          cat benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: benchmark.json
+          retention-days: 14
 
   secret-scan:
     name: secret scan (full history)

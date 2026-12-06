@@ -236,6 +236,102 @@ def create_backup(work_dir: Path, targets: list[Path], *, reason: str) -> Backup
     return backup
 
 
+@dataclass
+class RestoreReport:
+    directory: str
+    restored: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.refused and not self.missing
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "directory": self.directory,
+            "restored": self.restored,
+            "skipped": self.skipped,
+            "refused": self.refused,
+            "missing": self.missing,
+            "ok": self.ok,
+        }
+
+
+def list_backups(work_dir: Path) -> list[Path]:
+    root = work_dir / "backup"
+    if not root.is_dir():
+        return []
+    return sorted((path for path in root.iterdir() if path.is_dir()), reverse=True)
+
+
+def write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    except OSError as exc:
+        Path(temp_name).unlink(missing_ok=True)
+        raise StateError(f"cannot write {path}: {exc}") from exc
+
+
+def restore_backup(backup_dir: Path, work_dir: Path, manifest: dict[str, Any] | None) -> RestoreReport:
+    """Put back the bytes recorded in a backup, refusing anything ambiguous.
+
+    Never deletes: a file that exists and was changed since apply is refused, not
+    overwritten. Files absent from the backup are left alone.
+    """
+    report = RestoreReport(directory=str(backup_dir))
+    pre_state = backup_dir / "pre-state.json"
+    if not pre_state.is_file():
+        report.missing.append(str(pre_state))
+        return report
+    try:
+        payload = json.loads(pre_state.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        report.missing.append(f"{pre_state}: {exc}")
+        return report
+
+    for entry in payload.get("files", []):
+        source = Path(entry["source"])
+        copy = Path(entry["copy"])
+        if not copy.is_file():
+            report.missing.append(str(copy))
+            continue
+        recorded = (manifest or {}).get("files", {}).get(str(source), {}).get("sha256")
+        if source.exists():
+            current = sha256_file(source)
+            if recorded and current != recorded:
+                report.refused.append(f"{source}: changed since apply, not overwritten")
+                continue
+            if not recorded and current != entry.get("sha256"):
+                report.refused.append(
+                    f"{source}: no manifest entry, cannot prove the current file is ours"
+                )
+                continue
+            if current == entry.get("sha256"):
+                report.skipped.append(str(source))
+                continue
+        write_bytes(source, copy.read_bytes())
+        report.restored.append(str(source))
+        if manifest is not None:
+            text = source.read_text(encoding="utf-8", errors="replace")
+            manifest["files"][str(source)] = {
+                "sha256": sha256_text(text),
+                "size": len(text.encode("utf-8")),
+                "created_at": (manifest["files"].get(str(source)) or {}).get("created_at", utc_now()),
+                "updated_at": utc_now(),
+            }
+    if manifest is not None:
+        save(work_dir, manifest)
+    return report
+
+
 def prune_backups(work_dir: Path, keep: int = 10) -> list[str]:
     """Keep the most recent backups; returns the directories removed."""
     root = work_dir / "backup"

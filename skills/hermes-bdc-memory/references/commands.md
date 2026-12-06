@@ -41,6 +41,39 @@ collection if a vector size is pinned and Qdrant answers → write the manifest.
 `--approve <digest>` is checked when given (a stale digest is refused) and is
 mandatory with `--start-services`. `--keep-backups N` bounds the backup retention.
 
+## ingest
+
+Reads `vault/raw`, writes `vault/wiki/<id>.md`, the registry and one Qdrant point per
+chunk. Skips a note whose body hash and embedding version are unchanged; writes the
+registry after every note so an interruption resumes cleanly; prunes notes that
+disappeared from `raw` (their points and wiki copy only). Refuses to run while
+`[index] vector_size` is 0 and refuses a collection whose dimension differs.
+
+## search
+
+`search "question"` fuses a lexical scan with vector search. Every hit carries the note
+id, the source path, the chunk offsets and a snippet centred on the matched term. Returns
+`found: false` when neither signal clears `[retrieval] min_score`. `--exact` skips the
+vector call; a dead Qdrant makes the result `degraded` but not wrong.
+
+## mcp
+
+Newline-delimited JSON-RPC 2.0 on stdio. Tools: `search_memory`, `get_note`,
+`list_sources`, `memory_status`. Read-only Qdrant client only; no tool can write; the
+note text is returned as data with an explicit notice.
+
+## verify
+
+Checks the registry, the wiki hashes, the point count, the retrieval cases (including the
+deliberately unanswerable ones) and an in-process MCP call. Exit 2 on any failure. Use it
+after every ingestion, not after every change of mood.
+
+## restore / rollback
+
+`restore <dir>` or `rollback` (most recent backup) copies the recorded bytes back. Refuses
+a file that changed since apply, refuses when no manifest proves ownership, never deletes
+and never touches `raw/`.
+
 ## Exit codes
 
 | Code | Meaning |

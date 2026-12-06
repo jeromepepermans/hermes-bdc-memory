@@ -7,10 +7,11 @@ notes arrive through an authorized raw intake, become a Markdown/Obsidian-compat
 wiki with a registry, are indexed in Qdrant, and are retrieved through a **read-only**
 MCP server that always returns a source.
 
-> **Status: milestone 2 of 4.** `doctor` (read-only detection), `plan` (dry run with
-> diffs) and `apply` (idempotent, backup-first install) exist. `verify`,
-> `backup`/`restore`/`rollback` and ingestion into Qdrant are planned, not
-> implemented. **Nothing here is release-ready and nothing here has been proven on a
+> **Status: milestone 3 of 4.** Detection (`doctor`), planning (`plan`), a
+> backup-first install (`apply`), ingestion (`ingest`), hybrid retrieval (`search`), a
+> read-only MCP server (`mcp`), verification (`verify`) and restore (`restore`,
+> `rollback`) exist. Milestone 4 is release preparation: measured benchmark, tag,
+> release notes. **Nothing here is release-ready, and nothing here has been proven on a
 > production installation yet.**
 
 This is an independent project. It is **not** an official Hermes integration, and it
@@ -69,8 +70,8 @@ More detail: [docs/architecture.md](docs/architecture.md).
 |---|---|---|
 | 1 | Clean skeleton, bilingual README, `doctor`, `plan` | **shipped** (0.1.0) |
 | 2 | `apply` (idempotent, backed up), persistent manifest, Qdrant collection, MCP registration snippet | **delivered in 0.2.0** on branch `feat/milestone-2-apply`, pending review; MCP registration stays a manual step |
-| 3 | `verify` (real ingestion + retrieval), `backup` / `restore` / `rollback`, interruption rehearsal | planned |
-| 4 | Public release: benchmark, runbook, compatibility, publishing | planned |
+| 3 | Ingestion (raw → wiki → registry → Qdrant), hybrid search, MCP server, `verify`, `restore` / `rollback` | **delivered in 0.3.0** on branch `feat/milestone-3-ingestion`, pending review |
+| 4 | Release preparation: measured benchmark, release notes, tag | notes prepared, **no tag cut** |
 
 Version pins for the container image and the embedding model are intentionally **empty**
 until they are tested. `apply` refuses to pull an unpinned image — that is the point.
@@ -187,6 +188,55 @@ in [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
 The digest is bound to the host state: an `apply` that writes files changes it. Run
 `plan` once more after that, and approve the fresh digest before `--start-services`.
 
+## Ingest, search, verify (milestone 3)
+
+```bash
+hermes-bdc-memory ingest  --config <file>      # raw -> wiki -> registry -> Qdrant
+hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <file>
+hermes-bdc-memory verify  --config <file>      # registry, hashes, index, retrieval, MCP
+hermes-bdc-memory mcp     --config <file>      # read-only MCP server on stdio
+hermes-bdc-memory rollback --config <file>     # restore the most recent backup
+```
+
+**Ingestion** reads `vault/raw/`, writes `vault/wiki/<id>.md`, one JSON Lines record per
+note in the registry, and one point per chunk in Qdrant. A note is skipped when its body
+hash and embedding version are unchanged, so a second `ingest` indexes nothing. The
+registry is written after every note: an interruption leaves a consistent state and the
+next run resumes. A note removed from `raw/` has its points and its wiki copy pruned;
+`raw/` itself is never modified.
+
+**Retrieval** is read-first: `get_note` reads the file. When the note is unknown,
+`search` fuses a lexical scan with vector search and returns, for each hit, the note id,
+the source path, the chunk offsets and a snippet centred on the matched term. Two
+honesty rules are enforced in code: no hit without a source, and `found: false` when
+neither signal clears `min_score` — including for questions the corpus cannot answer.
+
+**MCP** exposes four read-only tools on stdio, launched with the read-only Qdrant key
+only. The same code path is what `verify` exercises, and the test suite proves it with a
+real MCP client session:
+
+```json
+{
+  "mcpServers": {
+    "bdc-memory": {
+      "command": "hermes-bdc-memory",
+      "args": ["mcp", "--config", "<your-home>/.config/hermes-bdc-memory/config.toml"],
+      "env": { "BDC_MEMORY_QDRANT_READONLY_KEY": "<read-only key>" }
+    }
+  }
+}
+```
+
+Replace `<your-home>` with the absolute path of your home directory. Registering this
+entry in your Hermes profile is a human step: `apply` never edits that file.
+
+**Verification** fails loudly instead of reporting success: missing note files, hash
+mismatches, an empty or inconsistent index, a retrieval case that misses its note, a
+question that should have been answered "not found", or a broken MCP tool list.
+
+**Restore** copies a backup's bytes back, refuses a file edited since `apply`, refuses
+when no manifest proves the current file is ours, and never deletes anything.
+
 ## Configuration
 
 [`config.example.toml`](config.example.toml) is complete and contains **no secrets** —
@@ -235,9 +285,18 @@ See [docs/compatibility.md](docs/compatibility.md).
 
 ## Benchmark
 
-Methodology only, no published numbers yet: [docs/benchmark.md](docs/benchmark.md).
-When results exist they will be reported as measured latency (p50/p95), input tokens,
-quality/citation accuracy, corpus and versions — with no guarantees implied.
+`scripts/benchmark.py` ingests the synthetic corpus into a throwaway collection, runs the
+seven questions in both modes, and reports measured latency (p50/p95 over N repetitions),
+correctness, citation accuracy and estimated input tokens. It runs in CI against a real
+Qdrant and uploads `benchmark.json` as an artifact; the table in
+[docs/benchmark.md](docs/benchmark.md) is filled from that artifact.
+
+Explicitly **not** measured: answer quality or hallucination rate (no language model is
+called), generation cost, remote network latency, container start-up, corpora larger than
+the six synthetic notes, and neural-embedding quality. `hashing-v1` is a local, lexical,
+zero-cost vectoriser: its cost is zero by construction, not an estimate.
+
+No guarantee is implied by any of these numbers.
 
 ## Troubleshooting
 

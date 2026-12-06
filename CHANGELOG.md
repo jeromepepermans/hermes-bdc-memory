@@ -14,6 +14,33 @@ Semantic Versioning once it has a public API.
 - Milestone 4: measured benchmark, production runbook, compatibility matrix,
   release checklist.
 
+## [0.3.0] — unreleased (branch `feat/milestone-3-ingestion`)
+
+Milestone 3: ingestion, hybrid retrieval, MCP server, verification, restore. Still
+not a release: no tag, no deployment, no production installation.
+
+### Added
+- `ingest`: raw → wiki → registry → Qdrant. Incremental (hash + embedding version),
+  resumable (registry written after each note), idempotent (second run indexes nothing),
+  with explicit pruning of notes removed from `raw/`. Never touches `raw/`.
+- `hashing-v1` embedding: deterministic, local, no model download, no network, no cost.
+  Documented as lexical, not neural: the benchmark says what it can and cannot claim.
+- `search`: exact lexical scan + vector search fused, every hit carrying `path`,
+  `note_id`, chunk offsets and a snippet centred on the matched term; `found: false`
+  when the corpus does not answer; `degraded: true` when Qdrant is down and lexical
+  evidence remains; context budget honoured; stale files flagged against the registry.
+- `mcp`: read-only MCP server (stdio JSON-RPC) exposing `search_memory`, `get_note`,
+  `list_sources`, `memory_status`. Read-only key only, no write tool, retrieved text
+  labelled as data. Proven with a real MCP client session in the test suite.
+- `verify`: registry, file hashes, point count, retrieval cases (including two
+  deliberately unanswerable questions) and an in-process MCP call; exit 2 on failure.
+- `restore` / `rollback`: restore the bytes of a backup, refuse a file changed since
+  apply, refuse when there is no manifest to prove ownership, never delete.
+- Benchmark script: measured latency (p50/p95), correctness, citation accuracy and
+  estimated tokens, with an explicit "not measured" list.
+- CI: real-Qdrant job now runs end-to-end ingest/search/verify and the benchmark, and
+  uploads `benchmark.json` as an artifact.
+
 ## [0.2.0] — unreleased (branch `feat/milestone-2-apply`)
 
 Milestone 2: idempotent `apply` and persistent state. Still not release-ready: no

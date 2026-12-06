@@ -56,14 +56,22 @@ Editing the Hermes configuration makes the MCP client reconnect. That is an
 interruption: quote it, get approval, then apply. See
 [approval-and-interruptions.md](approval-and-interruptions.md).
 
-## 4. Verify (planned — milestone 3)
+## 4. Ingest and verify (available — milestone 3)
 
-1. Ingest one synthetic note end to end: `raw/` → wiki → registry → Qdrant.
-2. In a **new** Hermes session, ask a question answered by that note. The answer must
-   cite the note path.
-3. Ask a question the corpus cannot answer. The answer must be "not found".
-4. Repeat with the note removed; the answer must flip to "not found" and no stale
-   citation may survive.
+```bash
+hermes-bdc-memory ingest --config <config.toml>     # incremental, resumable
+hermes-bdc-memory verify --config <config.toml>     # exits 2 if anything is off
+```
+
+1. `ingest` requires a pinned `[index] vector_size`. Without it, it refuses rather than
+   guessing a dimension.
+2. `verify` checks the registry, every note hash, the point count, the retrieval cases
+   (including two deliberately unanswerable questions) and an in-process MCP call.
+3. In a **new** MCP client session (or a new Hermes session once registered), ask a
+   question answered by a known note: the answer must carry the note path.
+4. Ask a question the corpus cannot answer: the answer must be "not found".
+5. Remove the note from `raw/`, re-run `ingest`: the point and the wiki copy disappear,
+   the answer flips to "not found", and no stale citation survives.
 
 ## 5. Backup (planned — milestone 3)
 
