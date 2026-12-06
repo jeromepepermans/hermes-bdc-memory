@@ -7,6 +7,6 @@ installs, configures, restarts, or writes to a running installation.
 The package has no runtime dependencies beyond the Python standard library.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["__version__"]

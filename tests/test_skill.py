@@ -34,7 +34,7 @@ def test_frontmatter_contract():
 
 
 def test_skill_scripts_are_executable_entry_points():
-    for name in ("doctor.py", "plan.py"):
+    for name in ("doctor.py", "plan.py", "apply.py"):
         script = ROOT / "skills" / "hermes-bdc-memory" / "scripts" / name
         text = script.read_text(encoding="utf-8")
         assert "__main__" in text

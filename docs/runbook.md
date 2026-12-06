@@ -23,20 +23,32 @@ vault.
 3. Run `doctor`, then `plan`.
 4. Do not proceed until you can explain every proposed change.
 
-## 2. Install (planned — milestone 2)
+## 2. Install (available — milestone 2)
 
-```text
-hermes-bdc-memory apply --config <config.toml> --approve <digest>
+```bash
+hermes-bdc-memory apply --config <config.toml>
 ```
 
-Required properties of `apply` before it may ship:
+What it does, in order:
 
-- Idempotent: a second run changes nothing and says so.
-- Never overwrites a file it did not create (diff + explicit consent instead).
-- Writes a restorable archive before the first change.
-- Refuses unpinned image tags.
-- Never publishes a port on a public interface.
-- Never restarts a service without the approved digest.
+1. Rebuilds the plan and refuses if the host state disagrees with it (foreign file,
+   human edit, conflicting collection).
+2. Copies every file it is about to change into `<work_dir>/backup/<timestamp>/`.
+3. Creates the work directory layout (`config`, `state`, `state/qdrant`, `corpus`,
+   `logs`, `backup`), writes the generated configuration and, when no Qdrant answers,
+   the loopback-only compose file.
+4. Creates the collection only when `[index] vector_size` is pinned, a write credential
+   is present and Qdrant answers; otherwise the step is reported as deferred.
+5. Writes the manifest, which is what makes the next run a no-op.
+
+It does **not** start anything. Start the stack as a separate, approved act:
+
+```bash
+hermes-bdc-memory apply --config <config.toml> --start-services --approve <digest>
+```
+
+A refused run exits `3` and writes nothing. A partial run exits `4`; fix the cause and
+re-run — `apply` converges.
 
 ## 3. Activate the profile (planned — milestone 2)
 

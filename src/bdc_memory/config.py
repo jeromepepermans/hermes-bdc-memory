@@ -21,6 +21,9 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_CONFIG_ENV = "HERMES_BDC_MEMORY_CONFIG"
+
+# Qdrant distance names, lower-case in configuration, canonical in the API.
+DISTANCES = {"cosine": "Cosine", "dot": "Dot", "euclid": "Euclid", "manhattan": "Manhattan"}
 DEFAULT_CONFIG_PATH = "~/.config/hermes-bdc-memory/config.toml"
 
 
@@ -80,6 +83,19 @@ class Serve:
 
 
 @dataclass(frozen=True)
+class Index:
+    """Vector index parameters.
+
+    ``vector_size = 0`` means the embedding model is not pinned yet: ``apply``
+    then defers collection creation instead of guessing a dimension.
+    """
+
+    vector_size: int = 0
+    distance: str = "cosine"
+    embedding_model: str = ""
+
+
+@dataclass(frozen=True)
 class Versions:
     """Pinned versions. Empty means "not pinned yet" and blocks ``apply``."""
 
@@ -104,6 +120,7 @@ class Config:
     qdrant: Qdrant = field(default_factory=Qdrant)
     intake: Intake = field(default_factory=Intake)
     retrieval: Retrieval = field(default_factory=Retrieval)
+    index: Index = field(default_factory=Index)
     serve: Serve = field(default_factory=Serve)
     versions: Versions = field(default_factory=Versions)
     checks: Checks = field(default_factory=Checks)
@@ -190,7 +207,16 @@ def load(path: str | Path | None = None) -> Config:
         except (OSError, tomllib.TOMLDecodeError) as exc:
             raise ConfigError(f"cannot read {cfg_path}: {exc}") from exc
 
-    known_sections = {"paths", "qdrant", "intake", "retrieval", "serve", "versions", "checks"}
+    known_sections = {
+        "paths",
+        "qdrant",
+        "intake",
+        "retrieval",
+        "index",
+        "serve",
+        "versions",
+        "checks",
+    }
     for key in data:
         if key not in known_sections:
             warnings.append(f"[{key}]: unknown section ignored")
@@ -200,6 +226,7 @@ def load(path: str | Path | None = None) -> Config:
         qdrant=_build(Qdrant, "qdrant", data, warnings),
         intake=_build(Intake, "intake", data, warnings),
         retrieval=_build(Retrieval, "retrieval", data, warnings),
+        index=_build(Index, "index", data, warnings),
         serve=_build(Serve, "serve", data, warnings),
         versions=_build(Versions, "versions", data, warnings),
         checks=_build(Checks, "checks", data, warnings),
@@ -220,6 +247,10 @@ def _validate(cfg: Config) -> None:
         raise ConfigError("[serve] port must be between 1 and 65535")
     if cfg.retrieval.context_budget_tokens < 500:
         raise ConfigError("[retrieval] context_budget_tokens must be >= 500")
+    if not 0 <= cfg.index.vector_size <= 65536:
+        raise ConfigError("[index] vector_size must be between 0 and 65536 (0 = not pinned)")
+    if cfg.index.distance not in DISTANCES:
+        raise ConfigError(f"[index] distance must be one of {', '.join(sorted(DISTANCES))}")
 
 
 def render_toml(cfg: Config) -> str:
@@ -260,6 +291,14 @@ def render_toml(cfg: Config) -> str:
                 "hybrid_candidates": cfg.retrieval.hybrid_candidates,
                 "context_budget_tokens": cfg.retrieval.context_budget_tokens,
                 "exact_search": cfg.retrieval.exact_search,
+            },
+        ),
+        (
+            "index",
+            {
+                "vector_size": cfg.index.vector_size,
+                "distance": cfg.index.distance,
+                "embedding_model": cfg.index.embedding_model,
             },
         ),
         (

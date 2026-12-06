@@ -48,9 +48,10 @@ flowchart TB
 |---|---|---|---|
 | `doctor` | 1 ✓ | host, paths, ports, `/healthz` | nothing |
 | `plan` | 1 ✓ | same, plus current file contents | nothing (except `--output`) |
-| `apply` | 2 | plan, backups | config, compose file, collection, Hermes config |
-| ingest | 2 | `vault/raw`, `vault/wiki`, registry | wiki, registry, Qdrant |
-| MCP Lite | 2 | Qdrant (read-only key), wiki | nothing |
+| `apply` | 2 ✓ | plan, current files, manifest | config, compose file, manifest, backup copies |
+| Qdrant client | 2 ✓ | `/healthz`, collection config | one collection, created once |
+| ingest | 3 | `vault/raw`, `vault/wiki`, registry | wiki, registry, Qdrant |
+| MCP Lite | 3 | Qdrant (read-only key), wiki | nothing |
 | `verify` | 3 | everything above | test collection / temp notes only |
 | `backup` / `restore` / `rollback` | 3 | archive | archive, restored files |
 

@@ -7,9 +7,9 @@ les notes arrivent par une ingestion brute autorisée, deviennent un wiki Markdo
 compatible Obsidian accompagné d'un registre, sont indexées dans Qdrant, et sont
 retrouvées via un serveur MCP **en lecture seule** qui renvoie toujours sa source.
 
-> **État : jalon 1 sur 4.** Ce dépôt contient un squelette propre, un README bilingue,
-> et deux commandes : `doctor` (détection en lecture seule) et `plan` (simulation avec
-> diffs). `apply`, `verify`, `backup`, `restore` et `rollback` sont prévues, pas
+> **État : jalon 2 sur 4.** `doctor` (détection en lecture seule), `plan` (simulation
+> avec diffs) et `apply` (installation idempotente, sauvegarde avant écriture) existent.
+> `verify`, `backup`/`restore`/`rollback` et l'ingestion vers Qdrant sont prévues, pas
 > implémentées. **Rien ici n'est prêt pour la publication, et rien n'a encore été
 > éprouvé sur une installation de production.**
 
@@ -69,7 +69,7 @@ Détails : [docs/architecture.md](docs/architecture.md).
 | Jalon | Périmètre | État |
 |---|---|---|
 | 1 | Squelette propre, README bilingue, `doctor`, `plan` | **livré** (0.1.0) |
-| 2 | `apply` (idempotent, sauvegardé), persistance, collection Qdrant, enregistrement MCP | prévu |
+| 2 | `apply` (idempotent, sauvegardé), manifeste persistant, collection Qdrant, snippet d'enregistrement MCP | **livré en 0.2.0** sur la branche `feat/milestone-2-apply`, en attente de revue ; l'enregistrement MCP reste une étape manuelle |
 | 3 | `verify` (ingestion et récupération réelles), `backup` / `restore` / `rollback`, répétition d'interruption | prévu |
 | 4 | Publication : benchmark, runbook, compatibilité, mise en ligne | prévu |
 
@@ -108,6 +108,39 @@ hermes-bdc-memory plan --config config.example.toml
 Codes de sortie : `0` utilisable, `1` erreur interne, `2` problème bloquant (ou un
 avertissement avec `--strict`).
 
+## Installation (jalon 2)
+
+```bash
+python3 skills/hermes-bdc-memory/scripts/apply.py --config ~/.config/hermes-bdc-memory/config.toml
+```
+
+`apply` met l'hôte en conformité avec le plan, et rien de plus :
+
+| Garantie | Application |
+|---|---|
+| Aucune écriture partielle | toutes les décisions sont prises avant la première écriture ; un refus annule tout |
+| Ne touche jamais un fichier qu'il n'a pas créé | la propriété vient du `manifest.json` du dossier de travail, pas du nom de fichier |
+| N'écrase jamais une modification humaine | l'empreinte enregistrée doit correspondre, sinon le passage est refusé |
+| Sauvegarde avant mise à jour | les octets actuels sont copiés dans `backup/<horodatage UTC>/` avec un `pre-state.json` |
+| Idempotent | un second passage affiche `result: no-op` et ne réécrit rien, pas même le manifeste |
+| Aucun changement de service silencieux | démarrer la pile exige `--start-services` **et** `--approve <digest>` ; `apply` n'arrête jamais rien |
+| Rejouable après échec | l'hôte reste convergent : corrigez la cause, relancez, cela reprend |
+
+Codes de sortie de `apply` : `0` appliqué ou no-op, `2` environnement bloquant, `3` refus
+par règle de sécurité (fichier étranger, édition humaine, digest périmé), `4` partiel —
+une étape dure a échoué et une relance converge.
+
+Démarrer la pile est un acte séparé et approuvé :
+
+```bash
+hermes-bdc-memory plan  --config <fichier>          # affiche : approval digest: sha256:...
+hermes-bdc-memory apply --config <fichier> --start-services --approve sha256:...
+```
+
+`apply` ne modifie jamais votre profil Hermes : l'enregistrement MCP reste une étape
+humaine, décrite dans
+[docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
+
 ## Configuration
 
 [`config.example.toml`](config.example.toml) est complet et ne contient **aucun secret** —
@@ -135,17 +168,23 @@ avertissement.
 
 ## Sauvegarde et retour arrière
 
-Prévus au jalon 3, avec restauration éprouvée : `apply` devra écrire une archive
-restaurable avant sa première modification, refuser d'écraser un fichier qu'il n'a pas
-créé, et fournir `restore` + `rollback` qui n'effacent jamais de notes. La procédure
-d'approbation d'une interruption par un humain est déjà documentée dans
+Depuis 0.2.0, `apply` copie chaque fichier qu'il s'apprête à modifier dans
+`<work_dir>/backup/<horodatage UTC>/files/` et enregistre chemins sources, empreintes et
+motif dans `pre-state.json`. Les dix sauvegardes les plus récentes sont conservées.
+
+`restore` et `rollback` arrivent au jalon 3, avec une restauration éprouvée qui n'efface
+jamais de notes. D'ici là, une sauvegarde se restaure en recopiant les fichiers, sans
+redémarrer quoi que ce soit. La procédure d'approbation d'une interruption par un humain
+est documentée dans
 [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
 
 ## Compatibilité
 
 Testé ici : Ubuntu 26.04.1 LTS x86_64, Python 3.14.9 (hôte) et 3.11.16 (tests),
 Docker 29.10.0, Compose v5.8.0, git 2.53.0, Hermes Agent v0.23.6.
-Matrice CI : Python 3.11 / 3.12 / 3.13 sur `ubuntu-latest`.
+Matrice CI : Python 3.11 / 3.12 / 3.13 sur `ubuntu-latest`, plus un vrai conteneur
+`qdrant/qdrant:v1.20.3` sur un runner éphémère qui prouve la création de collection et
+le refus d'écriture avec la clé en lecture seule.
 
 **Explicitement non testé :** macOS, Windows, WSL, ARM64/aarch64, Debian/Fedora/Alpine,
 Docker rootless, Podman, et toute version de Hermes antérieure à celle ci-dessus.
@@ -167,6 +206,10 @@ d'entrée, qualité et exactitude des citations, corpus et versions — sans gar
 | `[warn] credentials ... write credential is exported` | lancez la lecture sans la clé d'écriture |
 | `[warn] ... :8765 is already in use` | changez `[serve] port` |
 | `result: no-op ... blocked until a later milestone` | hôte déjà convergé ; la suite arrive aux jalons suivants |
+| `apply` → `[refuse] ... was not created by hermes-bdc-memory` | un fichier du même nom existe ; lisez le diff du plan, puis déplacez-le vous-même |
+| `apply` → `[refuse] ... was modified outside apply` | vous avez édité un fichier généré ; relancez `plan`, reportez le changement dans la configuration, ou restaurez la sauvegarde |
+| `apply` → `[refuse] ... digest does not match` | l'hôte ou la configuration a changé depuis l'approbation ; relisez `plan` |
+| `apply` → `[defer] collection: vector_size is 0` | normal : le modèle d'embedding n'est pas encore épinglé |
 
 ## Contribution
 
