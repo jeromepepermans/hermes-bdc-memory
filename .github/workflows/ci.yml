@@ -194,19 +194,7 @@ jobs:
         env:
           BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
         run: python -m pytest tests/test_parity_paths.py -q
-      - name: Hybrid benchmark (synthetic, measured)
-        env:
-          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
-          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
-          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
-        run: |
-          python scripts/benchmark_hybrid.py --config config.example.toml --repetitions 10             --out benchmark-hybrid.json
-          python -c "import json;d=json.load(open('benchmark-hybrid.json'));print({k:v['latency_ms'] for k,v in d['strategies'].items()})"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-hybrid
-          path: benchmark-hybrid.json
-          retention-days: 14
+
 
   migration:
     name: migration from the published v0.3.0
@@ -240,6 +228,20 @@ jobs:
           BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
           QDRANT_URL: http://127.0.0.1:6333
         run: python -m pytest tests/test_migration_v030.py -q
+      - name: Hybrid benchmark (synthetic, measured)
+        env:
+          BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
+          BDC_MEMORY_QDRANT_WRITE_KEY: ci-synthetic-write-key
+          BDC_MEMORY_QDRANT_READONLY_KEY: ci-synthetic-read-key
+        run: |
+          python scripts/benchmark_hybrid.py --config config.example.toml --repetitions 10 \
+            --out benchmark-hybrid.json
+          python -c "import json;d=json.load(open('benchmark-hybrid.json'));print({k:v['latency_ms'] for k,v in d['strategies'].items()})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-hybrid
+          path: benchmark-hybrid.json
+          retention-days: 14
 
   quickstart:
     name: quickstart (README, verbatim)
