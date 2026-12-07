@@ -154,9 +154,8 @@ jobs:
           BDC_E2E_READONLY_KEY: ci-synthetic-read-key
           BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
         run: |
-          set -o pipefail
-          python scripts/hermes_e2e.py --json > hermes-e2e.json
-          status=$?
+          status=0
+          python scripts/hermes_e2e.py --json > hermes-e2e.json || status=$?
           python - <<'PY'
           import json, sys
           data = json.load(open("hermes-e2e.json", encoding="utf-8"))

@@ -62,6 +62,22 @@ def first_hit(text: str) -> dict | None:
     return None
 
 
+def first_result(text: str) -> dict | None:
+    """The structured result object that carries the hits, not just a hit."""
+    decoder = json.JSONDecoder()
+    candidate = text.replace('\\"', '"')
+    for index, char in enumerate(candidate):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(candidate[index:])
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get("hits"), list) and parsed["hits"]:
+            return parsed
+    return None
+
+
 WRITE_ENV = "BDC_E2E_WRITE_KEY"
 READ_ENV = "BDC_E2E_READONLY_KEY"
 COLLECTION_PREFIX = "hermes_e2e_"
@@ -404,11 +420,27 @@ def main(argv: list[str] | None = None) -> int:
             f"BM25 {len(bm25_targets)} and exact {len(exact_targets)} hit(s) for the paraphrase",
         )
 
+        embedder = retrieval._embedder()
+        vector = embedder.embed([paraphrase], prefix="query: ")[0]
+        dense_reader = qdrant.Client(
+            cfg.qdrant.url,
+            os.environ.get(cfg.qdrant.readonly_key_env),
+            cfg.checks.http_timeout_seconds,
+            retrieval.e5_collection(cfg),
+        )
+        dense_hits = dense_reader.search(vector, 3)
+        dense_top = (dense_hits[0].get("payload") or {}).get("note_id") if dense_hits else None
+        report.add(
+            "probe:e5-alone-finds-it",
+            dense_top == target,
+            f"E5 alone returned {dense_top} first of {len(dense_hits)} hit(s)",
+        )
+
         hybrid = retrieval.hybrid_search(cfg, paraphrase)
         top = hybrid.hits[0] if hybrid.hits else None
         report.add(
             "probe:dense-coverage-complete",
-            hybrid.incomplete is False and top is not None and top.note_id == target and top.source == "dense",
+            hybrid.incomplete is False and top is not None and top.note_id == target and top.source == "single",
             f"incomplete={hybrid.incomplete}, top={top.note_id if top else None}, "
             f"source={top.source if top else None}",
         )
@@ -443,15 +475,21 @@ def main(argv: list[str] | None = None) -> int:
                 # The stub log keeps the tool result itself; assert on the full JSON rather
                 # than on whatever the terminal excerpt happened to include.
                 payload = ((wanted[-1].get("tool_results") or [""])[0]) if wanted else ""
-                hit = first_hit(payload)
+                result = first_result(payload)
+                if result:
+                    short = {"hits": result.get("hits", [{}])[:1], "incomplete": result.get("incomplete")}
+                    detail = json.dumps(short, ensure_ascii=False)[:300]
+                else:
+                    detail = payload[:300]
+                hit = (result or {}).get("hits", [{}])[0] if result else {}
                 report.add(
-                    "session-2:dense-hit-in-tool-result",
-                    hit is not None
+                    "session-2:same-note-single-source",
+                    result is not None
+                    and result.get("incomplete") is False
                     and hit.get("note_id") == note_id
-                    and str(hit.get("path", "")).endswith(".md")
-                    and hit.get("source") == "dense"
-                    and '"incomplete": false' in payload,
-                    json.dumps(hit, ensure_ascii=False)[:300] if hit else payload[:300],
+                    and hit.get("path") == f"{note_id}.md"
+                    and hit.get("source") == "single",
+                    detail,
                 )
 
         # --- 4. rollback of the dense index only -----------------------------
