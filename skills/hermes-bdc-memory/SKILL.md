@@ -153,3 +153,11 @@ terminal(command="python3 skills/hermes-bdc-memory/scripts/apply.py --json")
 - `references/commands.md` — options, exit codes, output fields.
 - `references/approval-and-interruptions.md` — how a human approves a restart.
 - `references/security.md` — credential split, loopback default, log hygiene.
+
+## Dense indexing (0.4.1)
+
+`ingest --hybrid` is the only supported way to keep the dense index current: it runs the
+historical pass first, then syncs the separate E5 collection incrementally. It is
+idempotent; re-running it is a no-op. One writer per vault. Without `--hybrid`, ingestion
+stays purely lexical and `search --hybrid` reports `incomplete: true` instead of
+answering from a stale dense index.

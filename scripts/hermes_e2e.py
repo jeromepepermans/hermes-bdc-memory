@@ -265,10 +265,18 @@ def main(argv: list[str] | None = None) -> int:
         # The wrapper must work whatever interpreter runs the driver: point PYTHONPATH at
         # the checkout so `python -m bdc_memory` resolves even in a bare venv.
         wrapper = root / "bdc-mcp.sh"
+        # The MCP launcher must receive the model directory, or the dense branch is
+        # silently unavailable inside Hermes. One script, one export, no second --env.
+        e5_export = (
+            f"export BDC_E5_MODEL_DIR={os.environ['BDC_E5_MODEL_DIR']}\n"
+            if os.environ.get("BDC_E5_MODEL_DIR")
+            else ""
+        )
         wrapper.write_text(
             "#!/bin/sh\n"
             f"export PYTHONPATH={REPO_ROOT / 'src'}:${{PYTHONPATH:-}}\n"
-            f"exec {sys.executable} -m bdc_memory mcp --config {config_path}\n",
+            + e5_export
+            + f"exec {sys.executable} -m bdc_memory mcp --config {config_path}\n",
             encoding="utf-8",
         )
         wrapper.chmod(0o755)
@@ -316,7 +324,26 @@ def main(argv: list[str] | None = None) -> int:
             "lexical search still answers on the historical index",
         )
 
-        built = retrieval.build_e5_index(cfg)
+        # The dense index is produced by the CLI, exactly as an operator would: no
+        # builder call, so a broken --hybrid path fails here.
+        cli = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "bdc_memory",
+                "ingest",
+                "--hybrid",
+                "--json",
+                "--config",
+                str(config_path),
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+            check=False,
+        )
+        assert cli.returncode == 0, f"ingest --hybrid failed: {cli.stderr[-500:]}"
+        built = json.loads(cli.stdout)["e5"]
         report.add(
             "hybrid:index",
             built["collection"].endswith("_e5") and retrieval.e5_registry(cfg).is_file(),

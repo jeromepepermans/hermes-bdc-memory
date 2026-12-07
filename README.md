@@ -399,6 +399,7 @@ one at any time.
 pip install ".[e5]"
 python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5    # pinned revision + sha256
 export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory ingest --hybrid --config <cfg>        # first install AND every scheduled run
 hermes-bdc-memory search "a question" --config <cfg> --hybrid
 ```
 
@@ -410,6 +411,13 @@ Measured on the synthetic parity corpus (6 notes, 7 chunks, 10 repetitions per q
 | BM25 | 0.50 | 1.00 | 0.05 | 0.16 |
 | E5 | 0.75 | 1.00 | 15.3 | 35.4 |
 | hybrid | 0.75 | 1.00 | 15.9 | 22.8 |
+
+`ingest --hybrid` keeps the two indexes in step: the historical pass runs first, then
+the dense side is synced incrementally (a note is skipped when its hash, chunking and
+model revision match). **One writer at a time per vault** — two concurrent runs would
+interleave the registry. If the dense index is missing, incomplete or unreachable, the
+lexical path still answers and the result says `incomplete: true`; BM25 and exact never
+depend on it.
 
 Hybrid is not yet proven better than dense alone on six notes; what it does prove is the
 plumbing, the per-chunk fusion and abstention. Method and limits:

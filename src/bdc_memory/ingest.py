@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bdc_memory import qdrant, registry, state, vault
+from bdc_memory import dense_e5, qdrant, registry, state, vault
 from bdc_memory.config import Config
 from bdc_memory.embedding import embedder_for
 
@@ -42,6 +42,7 @@ class IngestReport:
     dry_run: bool = False
     errors: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    e5: dict[str, object] | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -56,10 +57,13 @@ class IngestReport:
             "dry_run": self.dry_run,
             "errors": self.errors,
             "notes": self.notes,
+            "e5": self.e5,
         }
 
 
-def run(cfg: Config, *, dry_run: bool = False, prune: bool = True) -> IngestReport:
+def run(
+    cfg: Config, *, dry_run: bool = False, prune: bool = True, hybrid: bool = False
+) -> IngestReport:
     started = time.perf_counter()
     if cfg.index.vector_size <= 0:
         raise IngestError(
@@ -149,6 +153,16 @@ def run(cfg: Config, *, dry_run: bool = False, prune: bool = True) -> IngestRepo
                 report.pruned += 1
             except (OSError, qdrant.QdrantError, registry.RegistryError) as exc:
                 report.errors.append(f"prune {note_id}: {exc}")
+
+    # Dense indexing is opt-in and runs only after the historical pass succeeded, so a
+    # failure here never leaves the historical index half-written.
+    if hybrid and not dry_run and not report.errors:
+        from bdc_memory import retrieval
+
+        try:
+            report.e5 = retrieval.sync_e5_index(cfg, prune=prune)
+        except (dense_e5.DenseUnavailable, qdrant.QdrantError) as exc:
+            report.errors.append(f"e5: {exc}")
 
     report.duration_s = time.perf_counter() - started
     return report

@@ -38,6 +38,9 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+bdc_memory = ["data/*.json"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py311"

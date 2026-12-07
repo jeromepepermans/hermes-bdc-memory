@@ -18,18 +18,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from bdc_memory.dense_e5 import ModelManifest  # noqa: E402
-
-MANIFEST = ROOT / "models" / "e5-small.json"
+from bdc_memory.dense_e5 import default_manifest  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch and verify the pinned E5 ONNX files.")
     parser.add_argument("--into", type=Path, required=True)
-    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+
     args = parser.parse_args(argv)
 
-    manifest = ModelManifest.load(args.manifest)
+    manifest = default_manifest()
     args.into.mkdir(parents=True, exist_ok=True)
     for name, expected in manifest.files.items():
         target = args.into / name

@@ -109,5 +109,12 @@ class E5Embedder:
         return normalized.astype(float).tolist()
 
 
-def load(model_dir: Path, manifest_path: Path) -> E5Embedder:
-    return E5Embedder(model_dir, ModelManifest.load(manifest_path))
+def default_manifest() -> ModelManifest:
+    """The manifest ships inside the wheel: an installed copy must work without a checkout."""
+    from importlib import resources
+
+    return ModelManifest.load(resources.files("bdc_memory").joinpath("data", "e5-small.json"))
+
+
+def load(model_dir: Path, manifest: ModelManifest | None = None) -> E5Embedder:
+    return E5Embedder(model_dir, manifest or default_manifest())

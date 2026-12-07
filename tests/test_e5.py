@@ -10,12 +10,11 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import ROOT
 
 from bdc_memory import dense_e5
 
 MODEL_DIR = Path(os.environ.get("BDC_E5_MODEL_DIR", "")) if os.environ.get("BDC_E5_MODEL_DIR") else None
-MANIFEST = ROOT / "models" / "e5-small.json"
+MANIFEST = dense_e5.default_manifest()
 
 pytestmark = [
     pytest.mark.e5,
@@ -28,7 +27,7 @@ pytestmark = [
 
 @pytest.fixture(scope="module")
 def embedder():
-    return dense_e5.load(MODEL_DIR, MANIFEST)
+    return dense_e5.load(MODEL_DIR)
 
 
 def _cos(a: list[float], b: list[float]) -> float:
@@ -36,7 +35,7 @@ def _cos(a: list[float], b: list[float]) -> float:
 
 
 def test_the_manifest_is_mit_and_pins_a_revision():
-    manifest = dense_e5.ModelManifest.load(MANIFEST)
+    manifest = dense_e5.default_manifest()
     assert manifest.license == "MIT"
     assert len(manifest.revision) == 40
     assert manifest.dimensions == 384
@@ -51,7 +50,7 @@ def test_checksums_are_enforced(embedder, tmp_path):
     (copy / "model_quantized.onnx").write_bytes(b"not the model")
     (copy / "tokenizer.json").write_text("{}", encoding="utf-8")
     with pytest.raises(dense_e5.DenseUnavailable, match="sha256"):
-        dense_e5.load(copy, MANIFEST)
+        dense_e5.load(copy)
 
 
 def test_dense_discriminates_a_paraphrase_from_an_unrelated_text(embedder):
