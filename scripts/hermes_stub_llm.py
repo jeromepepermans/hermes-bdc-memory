@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "chosen": chosen,
                 "tool_call_names": [tool.get("function", {}).get("name") for tool in tools],
-                "tool_results": [str(message.get("content"))[:600] for message in tool_messages],
+                "tool_results": [str(message.get("content"))[:4000] for message in tool_messages],
                 "user": str(user)[:300],
             }
         )
