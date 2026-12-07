@@ -370,6 +370,7 @@ la partie dense quand vous voulez.
 pip install ".[e5]"
 python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5    # révision épinglée + sha256
 export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory ingest --hybrid --config <cfg>        # installation ET chaque tâche planifiée
 hermes-bdc-memory search "une question" --config <cfg> --hybrid
 ```
 
@@ -381,6 +382,13 @@ Mesuré sur le corpus synthétique (6 notes, 7 fragments, 10 répétitions par r
 | BM25 | 0,50 | 1,00 | 0,05 | 0,16 |
 | E5 | 0,75 | 1,00 | 15,3 | 35,4 |
 | hybride | 0,75 | 1,00 | 15,9 | 22,8 |
+
+`ingest --hybrid` garde les deux index synchronisés : la passe historique d'abord, puis
+la partie dense, de façon incrémentale (une note est sautée si son empreinte, son
+découpage et la révision du modèle correspondent). **Un seul writer à la fois par
+coffre** — deux exécutions simultanées entrelaceraient le registre. Si l'index dense est
+absent, incomplet ou injoignable, le chemin lexical répond quand même et le résultat
+porte `incomplete: true` ; BM25 et exact n'en dépendent jamais.
 
 L'hybride n'est pas encore démontré meilleur que le dense seul sur six notes ; ce qui est
 prouvé, c'est la plomberie, la fusion par fragment et l'abstention. Méthode et limites :

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+- `ingest --hybrid`: the dense index is synced by the CLI, after the historical pass,
+  for the first install and for every recurring run. A note ingested after 0.4.0 was
+  previously reachable only by the lexical path.
+- Incremental and resumable: an entry is marked `stale` and flushed before its points
+  are deleted or replaced, so an interrupted run — or a raw file reverted to its older
+  version — is repaired by the next ingestion.
+- `incomplete` now derives from real coverage (body hash, chunking, model revision)
+  instead of a `_meta` line, and E5 being unavailable also reports it. BM25 and exact
+  never depend on the dense index.
+- The E5 collection is pinned to 384 dimensions and refuses an incompatible one instead
+  of mixing vectors.
+- The pinned manifest ships inside the wheel.
+
 All notable changes are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/), and the project intends to follow
 Semantic Versioning once it has a public API.

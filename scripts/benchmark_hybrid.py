@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
 
         chunks, _notes = retrieval.chunks_of(cfg)
         bm25_index = bm25.BM25().index([(chunk.key, chunk.text) for chunk in chunks])
-        embedder = dense_e5.load(Path(os.environ["BDC_E5_MODEL_DIR"]), REPO_ROOT / "models" / "e5-small.json")
+        embedder = dense_e5.load(Path(os.environ["BDC_E5_MODEL_DIR"]))
         reader = qdrant.Client(
             cfg.qdrant.url, os.environ.get(cfg.qdrant.readonly_key_env), 10.0, retrieval.e5_collection(cfg)
         )

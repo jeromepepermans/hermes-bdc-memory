@@ -35,6 +35,7 @@ REGISTRY_SUFFIX = ".e5.jsonl"
 # Calibrated on the synthetic contrastive corpus: unrelated passages sat at 0.73-0.75,
 # genuine paraphrases at 0.85-0.87. It is a property of this corpus, not a universal rule.
 DENSE_ABSTENTION = 0.80
+E5_DIMENSIONS = 384
 RRF_WEIGHTS = (1.2, 1.0, 0.8)  # dense, bm25, exact
 
 
@@ -155,7 +156,20 @@ def sync_e5_index(cfg: Config, *, prune: bool = True, batch_size: int = 32) -> d
         cfg.checks.http_timeout_seconds,
         e5_collection(cfg),
     )
-    client.ensure_collection(qdrant.CollectionSpec(e5_collection(cfg), cfg.index.vector_size or 384, "Cosine"))
+    state = client.ensure_collection(qdrant.CollectionSpec(e5_collection(cfg), E5_DIMENSIONS, "Cosine"))
+    if state.status == "mismatch":
+        raise dense_e5.DenseUnavailable(
+            f"collection {e5_collection(cfg)} exists with another dimension; refusing to mix vectors"
+        )
+    if state.status == "created":
+        # A recreated collection has no points: every entry must be re-indexed, and that
+        # decision is written durably before anything else.
+        records = load_e5_registry(cfg)
+        for key, entry in records.items():
+            if key != "_meta":
+                entry["status"] = "stale"
+        if records:
+            save_e5_registry(cfg, records)
 
     indexed = skipped = pruned = chunks_written = 0
     for note_id, note in notes.items():
@@ -289,12 +303,9 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
         return result
 
     registry = load_e5_registry(cfg)
-    current = {
-        key for key, entry in registry.items() if key != "_meta" and entry.get("status") == "current"
-    }
     index = bm25.BM25().index([(c.key, c.text) for c in chunks])
     lexical = index.search(query, limit=20)
-    bm25_keys = [key for key, _ in lexical if key.split("#", 1)[0] in current]
+    bm25_keys = [key for key, _ in lexical]
 
     try:
         embedder = _embedder()
@@ -302,6 +313,23 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
         embedder = None
         result.degraded = True
         result.incomplete = True
+
+    current: set[str] = set()
+    if embedder is not None:
+        # Coverage is measured against the raw files as they are now: a new note, a
+        # modified note or a failed run all make the dense side incomplete, even if the
+        # last _meta line said "complete".
+        for note_id, note in notes.items():
+            entry = registry.get(note_id) or {}
+            if (
+                entry.get("status") == "current"
+                and entry.get("sha256") == note.sha256
+                and entry.get("chunk_size") == cfg.index.chunk_size
+                and entry.get("chunk_overlap") == cfg.index.chunk_overlap
+                and entry.get("embedding") == embedder.name
+            ):
+                current.add(note_id)
+        result.incomplete = current != set(notes)
     dense_keys: list[str] = []
     dense_scores: dict[str, float] = {}
     if embedder is not None:
@@ -333,8 +361,7 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
     fused.sort(key=lambda item: (-item.score, -dense_scores.get(item.key, 0.0), item.key))
     best_dense = max(dense_scores.values(), default=0.0)
     result.found = bool(exact_keys) or bool(bm25_keys) or best_dense >= DENSE_ABSTENTION
-    meta = registry.get("_meta") or {}
-    result.incomplete = result.incomplete or not meta.get("complete", False)
+    result.incomplete = result.incomplete or (embedder is not None and current != set(notes))
 
     budget = budget_tokens or cfg.retrieval.context_budget_tokens
     per_note: dict[str, int] = {}
