@@ -153,7 +153,21 @@ jobs:
           BDC_E2E_WRITE_KEY: ci-synthetic-write-key
           BDC_E2E_READONLY_KEY: ci-synthetic-read-key
           BDC_E5_MODEL_DIR: ${{ github.workspace }}/.e5
-        run: python scripts/hermes_e2e.py --json | tee hermes-e2e.json
+        run: |
+          set -o pipefail
+          python scripts/hermes_e2e.py --json > hermes-e2e.json
+          status=$?
+          python - <<'PY'
+          import json, sys
+          data = json.load(open("hermes-e2e.json", encoding="utf-8"))
+          checks = data.get("checks", [])
+          for check in checks:
+              ok = check.get("ok", check.get("passed", False))
+              print(("ok   " if ok else "FAIL ") + str(check.get("name")) + " :: " + str(check.get("detail"))[:200])
+          print("global ok:", data.get("ok"))
+          sys.exit(0 if data.get("ok") else 1)
+          PY
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
