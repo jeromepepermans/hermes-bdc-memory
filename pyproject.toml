@@ -1,6 +1,6 @@
 [project]
 name = "hermes-bdc-memory"
-version = "0.4.0"
+version = "0.4.2"
 description = "Self-hosted persistent memory for Hermes Agent: Scrib intake, Qdrant search, MCP Lite retrieval."
 readme = "README.md"
 license = { text = "MIT" }
