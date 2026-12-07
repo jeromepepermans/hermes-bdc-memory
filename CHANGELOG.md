@@ -1,4 +1,12 @@
 # Changelog
+## 0.4.2
+
+- Version metadata aligned: pyproject and `bdc_memory.__version__` both report 0.4.2.
+  0.4.1 shipped with 0.4.0 in its metadata, so an installation self-reported the wrong
+  version.
+- Wheel verified: name, `Version:` metadata, pinned E5 manifest inside the package and
+  `--version` after a clean-venv install.
+
 
 ## 0.4.1
 
