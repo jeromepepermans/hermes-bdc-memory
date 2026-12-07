@@ -73,7 +73,7 @@ def test_exact_path_ignores_a_normal_question():
 def test_dense_path_solves_the_synonyms_in_both_languages():
     from bdc_memory import dense_e5
 
-    embedder = dense_e5.load(MODEL_DIR, ROOT / "models" / "e5-small.json")
+    embedder = dense_e5.load(MODEL_DIR, dense_e5.default_manifest())
     passage_vectors = embedder.embed([f"{n['title']} {n['text']}" for n in NOTES], prefix="passage: ")
     keys = [note["id"] for note in NOTES]
     for case_id in ("fr-synonym", "en-synonym"):
@@ -99,7 +99,7 @@ def test_abstention_nobody_returns_a_confident_answer_to_an_absent_question():
 
     # Dense must not put a real answer on top for a question the corpus cannot answer,
     # with the margin observed on the genuine pairs as the bar.
-    embedder = dense_e5.load(MODEL_DIR, ROOT / "models" / "e5-small.json")
+    embedder = dense_e5.load(MODEL_DIR, dense_e5.default_manifest())
     passage_vectors = embedder.embed([f"{n['title']} {n['text']}" for n in NOTES], prefix="passage: ")
     keys = [note["id"] for note in NOTES]
     for case_id in ("absent-tax", "absent-med"):

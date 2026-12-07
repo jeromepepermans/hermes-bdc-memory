@@ -84,6 +84,7 @@ class SearchResult:
     tokens_estimate: int = 0
     took_ms: float = 0.0
     notes_considered: int = 0
+    incomplete: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -94,6 +95,7 @@ class SearchResult:
             "tokens_estimate": self.tokens_estimate,
             "took_ms": round(self.took_ms, 2),
             "notes_considered": self.notes_considered,
+            "incomplete": self.incomplete,
             "hits": [hit.as_dict() for hit in self.hits],
         }
 

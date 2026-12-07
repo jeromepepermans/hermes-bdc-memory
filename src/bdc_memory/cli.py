@@ -91,6 +91,11 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser.add_argument("--json", action="store_true", dest="as_json", help="machine-readable output")
     ingest_parser.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
     ingest_parser.add_argument("--no-prune", action="store_true", help="keep points of notes removed from raw")
+    ingest_parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="also sync the separate E5 index, after the historical pass succeeds",
+    )
 
     search_parser = subparsers.add_parser("search", help="hybrid search with sources")
     search_parser.add_argument("query", help="question or keywords")
@@ -169,7 +174,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ingest":
         try:
-            report = ingest_mod.run(cfg, dry_run=args.dry_run, prune=not args.no_prune)
+            report = ingest_mod.run(
+                cfg, dry_run=args.dry_run, prune=not args.no_prune, hybrid=args.hybrid
+            )
         except ingest_mod.IngestError as exc:
             print(f"ingest refused: {exc}", file=sys.stderr)
             return 2

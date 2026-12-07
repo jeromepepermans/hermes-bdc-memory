@@ -21,6 +21,7 @@ Design, in the order it matters:
 from __future__ import annotations
 
 import functools
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,8 +47,8 @@ def e5_registry(cfg: Config) -> Path:
     return path.with_name(path.stem + REGISTRY_SUFFIX)
 
 
-def _manifest() -> Path:
-    return Path(__file__).resolve().parents[2] / "models" / "e5-small.json"
+def _manifest() -> dense_e5.ModelManifest:
+    return dense_e5.default_manifest()
 
 
 @functools.lru_cache(maxsize=2)
@@ -90,60 +91,176 @@ def chunks_of(cfg: Config) -> tuple[list[Chunk], dict[str, vault.Note]]:
     return chunks, by_id
 
 
-def build_e5_index(cfg: Config) -> dict[str, object]:
-    """Embed every chunk into the separate collection; never touches the main index."""
-    embedder = _embedder()
-    chunks, notes = chunks_of(cfg)
-    client = qdrant.client_for(cfg, "write")
-    name = e5_collection(cfg)
-    spec = qdrant.CollectionSpec(name, cfg.index.vector_size or 384, "Cosine")
-    qdrant.Client(
-        client.url, os.environ.get(cfg.qdrant.write_key_env), client.timeout, name
-    ).ensure_collection(spec)
+def load_e5_registry(cfg: Config) -> dict[str, dict]:
+    """The dense registry: one record per note plus a ``_meta`` line."""
+    path = e5_registry(cfg)
+    if not path.is_file():
+        return {}
+    records: dict[str, dict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        records[entry.get("id") or "_meta"] = entry
+    return records
 
-    vectors = embedder.embed([f"{notes[c.note_id].title}\n{c.text}" for c in chunks], prefix="passage: ")
-    points = [
-        {
-            "id": _point_id(c.key),
-            "vector": vector,
-            "payload": {
-                "note_id": c.note_id,
-                "chunk_index": c.index,
-                "start": c.start,
-                "end": c.end,
-                "title": notes[c.note_id].title,
-            },
-        }
-        for c, vector in zip(chunks, vectors, strict=True)
-    ]
-    worker = qdrant.Client(client.url, os.environ.get(cfg.qdrant.write_key_env), client.timeout, name)
-    for start in range(0, len(points), 128):
-        worker.upsert(points[start : start + 128])
 
-    registry = e5_registry(cfg)
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    registry.write_text(
-        "".join(
-            json_line(
-                {
-                    "id": note.note_id,
-                    "title": note.title,
-                    "lang": note.lang,
-                    "chunks": sum(1 for c in chunks if c.note_id == note.note_id),
-                    "embedding": embedder.name,
-                }
-            )
-            for note in notes.values()
-        ),
-        encoding="utf-8",
+def save_e5_registry(cfg: Config, records: dict[str, dict]) -> None:
+    import tempfile
+
+    path = e5_registry(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = "".join(
+        json.dumps(records[key], ensure_ascii=False, sort_keys=True) + "\n" for key in sorted(records)
     )
-    return {"collection": name, "notes": len(notes), "chunks": len(chunks), "embedding": embedder.name}
+    descriptor, temp = tempfile.mkstemp(dir=path.parent, prefix=".e5-", suffix=".tmp")
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, path)
 
 
-def json_line(record: dict[str, object]) -> str:
-    import json
+def sync_e5_index(cfg: Config, *, prune: bool = True, batch_size: int = 32) -> dict[str, object]:
+    """Incremental dense index: skip unchanged notes, purge removed ones.
 
-    return json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
+    Order matters and is the whole point: a note is marked ``stale`` **and the registry
+    flushed** before its points are deleted or replaced. An interruption therefore
+    leaves a record that says "do not trust this note", which a later run (or a purge)
+    can act on — even if the raw file is restored to its previous version.
+    """
+    embedder = _embedder()
+    chunks_by_note: dict[str, list[Chunk]] = {}
+    notes: dict[str, vault.Note] = {}
+    for note in vault.scan(cfg.resolved(cfg.paths.raw), cfg.intake.extensions):
+        notes[note.note_id] = note
+        chunks_by_note[note.note_id] = [
+            Chunk(
+                key=f"{note.note_id}#{raw_chunk.index}",
+                note_id=note.note_id,
+                index=raw_chunk.index,
+                start=raw_chunk.start,
+                end=raw_chunk.end,
+                text=raw_chunk.text,
+            )
+            for raw_chunk in vault.chunk_text(
+                note.body, cfg.index.chunk_size, cfg.index.chunk_overlap
+            )
+        ]
+
+    records = load_e5_registry(cfg)
+    client = qdrant.Client(
+        cfg.qdrant.url,
+        os.environ.get(cfg.qdrant.write_key_env),
+        cfg.checks.http_timeout_seconds,
+        e5_collection(cfg),
+    )
+    client.ensure_collection(qdrant.CollectionSpec(e5_collection(cfg), cfg.index.vector_size or 384, "Cosine"))
+
+    indexed = skipped = pruned = chunks_written = 0
+    for note_id, note in notes.items():
+        entry = records.get(note_id) or {}
+        current = (
+            entry.get("status") == "current"
+            and entry.get("sha256") == note.sha256
+            and entry.get("chunk_size") == cfg.index.chunk_size
+            and entry.get("chunk_overlap") == cfg.index.chunk_overlap
+            and entry.get("embedding") == embedder.name
+        )
+        if current:
+            skipped += 1
+            continue
+
+        records[note_id] = {**entry, "id": note_id, "status": "stale", "stale_at": _now()}
+        save_e5_registry(cfg, records)  # before any deletion: resumable from here
+        client.delete_note(note_id)
+
+        chunks = chunks_by_note[note_id]
+        points = []
+        for start in range(0, len(chunks), batch_size):
+            batch = chunks[start : start + batch_size]
+            vectors = embedder.embed(
+                [f"{note.title}\n{chunk.text}" for chunk in batch], prefix="passage: "
+            )
+            points.extend(
+                {
+                    "id": _point_id(chunk.key),
+                    "vector": vector,
+                    "payload": {
+                        "note_id": note_id,
+                        "chunk_index": chunk.index,
+                        "start": chunk.start,
+                        "end": chunk.end,
+                        "title": note.title,
+                        "sha256": note.sha256,
+                    },
+                }
+                for chunk, vector in zip(batch, vectors, strict=True)
+            )
+        for start in range(0, len(points), 128):
+            client.upsert(points[start : start + 128])
+        chunks_written += len(points)
+        records[note_id] = {
+            "id": note_id,
+            "title": note.title,
+            "lang": note.lang,
+            "status": "current",
+            "sha256": note.sha256,
+            "chunk_size": cfg.index.chunk_size,
+            "chunk_overlap": cfg.index.chunk_overlap,
+            "embedding": embedder.name,
+            "chunks": len(chunks),
+            "indexed_at": _now(),
+        }
+        save_e5_registry(cfg, records)
+        indexed += 1
+
+    if prune:
+        for note_id in [key for key in records if key != "_meta" and key not in notes]:
+            records[note_id] = {**records[note_id], "status": "stale", "stale_at": _now()}
+            save_e5_registry(cfg, records)
+            client.delete_note(note_id)
+            del records[note_id]
+            save_e5_registry(cfg, records)
+            pruned += 1
+
+    current_notes = {
+        key for key, entry in records.items() if key != "_meta" and entry.get("status") == "current"
+    }
+    records["_meta"] = {
+        "id": "_meta",
+        "kind": "meta",
+        "complete": current_notes == set(notes),
+        "notes": len(current_notes),
+        "expected_notes": len(notes),
+        "embedding": embedder.name,
+        "updated_at": _now(),
+    }
+    save_e5_registry(cfg, records)
+    return {
+        "collection": e5_collection(cfg),
+        "notes": len(notes),
+        "indexed": indexed,
+        "skipped": skipped,
+        "pruned": pruned,
+        "chunks": chunks_written,
+        "embedding": embedder.name,
+        "complete": records["_meta"]["complete"],
+    }
+
+
+def _now() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def build_e5_index(cfg: Config) -> dict[str, object]:
+    """Full (re)build, kept for benchmarks: same code path, forced re-index."""
+    path = e5_registry(cfg)
+    if path.is_file():
+        path.unlink()
+    return sync_e5_index(cfg)
 
 
 def _point_id(key: str) -> int:
@@ -171,14 +288,20 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
     if not chunks:
         return result
 
+    registry = load_e5_registry(cfg)
+    current = {
+        key for key, entry in registry.items() if key != "_meta" and entry.get("status") == "current"
+    }
     index = bm25.BM25().index([(c.key, c.text) for c in chunks])
     lexical = index.search(query, limit=20)
-    bm25_keys = [key for key, _ in lexical]
+    bm25_keys = [key for key, _ in lexical if key.split("#", 1)[0] in current]
 
     try:
         embedder = _embedder()
     except dense_e5.DenseUnavailable:
         embedder = None
+        result.degraded = True
+        result.incomplete = True
     dense_keys: list[str] = []
     dense_scores: dict[str, float] = {}
     if embedder is not None:
@@ -193,6 +316,8 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
             for raw in reader.search(vector, cfg.retrieval.hybrid_candidates):
                 payload = raw.get("payload") or {}
                 key = f"{payload.get('note_id')}#{payload.get('chunk_index')}"
+                if payload.get("note_id") not in current:
+                    continue  # a stale note must never answer
                 if key in by_key:
                     dense_keys.append(key)
                     dense_scores[key] = float(raw.get("score") or 0.0)
@@ -208,6 +333,8 @@ def hybrid_search(cfg: Config, query: str, *, limit: int = 5, budget_tokens: int
     fused.sort(key=lambda item: (-item.score, -dense_scores.get(item.key, 0.0), item.key))
     best_dense = max(dense_scores.values(), default=0.0)
     result.found = bool(exact_keys) or bool(bm25_keys) or best_dense >= DENSE_ABSTENTION
+    meta = registry.get("_meta") or {}
+    result.incomplete = result.incomplete or not meta.get("complete", False)
 
     budget = budget_tokens or cfg.retrieval.context_budget_tokens
     per_note: dict[str, int] = {}
