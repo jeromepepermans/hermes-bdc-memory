@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from bdc_memory import ingest, qdrant, registry, retrieval, search  # noqa: E402
+from bdc_memory import bm25, exact, ingest, qdrant, retrieval, search  # noqa: E402
 from bdc_memory.config import load  # noqa: E402
 
 WRITE_ENV = "BDC_E2E_WRITE_KEY"
@@ -227,6 +227,27 @@ def main(argv: list[str] | None = None) -> int:
     config_path = root / "config.toml"
     write_config(config_path, root, collection)
     cfg = load(config_path)
+
+    def cli_ingest() -> dict:
+        """The operator path: no builder, no direct ingest call."""
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "bdc_memory",
+                "ingest",
+                "--hybrid",
+                "--json",
+                "--config",
+                str(config_path),
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+            check=False,
+        )
+        assert completed.returncode == 0, f"ingest --hybrid failed: {completed.stderr[-500:]}"
+        return json.loads(completed.stdout)
     vault = root / "vault"
     (vault / "raw").mkdir(parents=True, exist_ok=True)
     (vault / "wiki").mkdir(parents=True, exist_ok=True)
@@ -326,50 +347,61 @@ def main(argv: list[str] | None = None) -> int:
 
         # The dense index is produced by the CLI, exactly as an operator would: no
         # builder call, so a broken --hybrid path fails here.
-        cli = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "bdc_memory",
-                "ingest",
-                "--hybrid",
-                "--json",
-                "--config",
-                str(config_path),
-            ],
-            capture_output=True,
-            text=True,
-            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
-            check=False,
-        )
-        assert cli.returncode == 0, f"ingest --hybrid failed: {cli.stderr[-500:]}"
-        built = json.loads(cli.stdout)["e5"]
+        built = cli_ingest()["e5"]
         report.add(
             "hybrid:index",
             built["collection"].endswith("_e5") and retrieval.e5_registry(cfg).is_file(),
             f"{built['chunks']} chunk(s) embedded into {built['collection']} with {built['embedding']}",
         )
 
-        # --- 3. two sessions, with a stack restart in between -----------------
-        for index, note_id in enumerate(("note-001", "note-002"), start=1):
-            if index == 2:
-                # A second note lands while the first session is over, then the whole
-                # ingestion is re-run: it must be a no-op and the index must persist.
-                second_note = REPO_ROOT / "fixtures" / "synthetic" / "corpus" / "002-en-greenhouse-log.md"
-                shutil.copy2(second_note, vault / "raw" / second_note.name)
-                added = ingest.run(cfg)
-                repeat = ingest.run(cfg)
-                records = registry.load(cfg.resolved(cfg.paths.registry))
-                report.add(
-                    "restart:index-persists",
-                    added.indexed == 1 and repeat.indexed == 0 and len(records) == 2,
-                    f"second note indexed {added.indexed}, re-run indexed {repeat.indexed}, "
-                    f"registry holds {len(records)} note(s)",
-                )
+        # --- 3. a note that lands after the first session ---------------------
+        paraphrase = "Comment s'assurer qu'on ne lit jamais un enregistrement à moitié terminé ?"
+        target = "note-atomic-7"
+        corpus = json.loads(
+            (REPO_ROOT / "fixtures" / "synthetic" / "parity" / "corpus.json").read_text(encoding="utf-8")
+        )
+        source = next(note for note in corpus["notes"] if note["id"] == target)
+        (vault / "raw" / f"{target}.md").write_text(
+            f"---\nid: {target}\nlang: {source['lang']}\n---\n\n# {source['title']}\n\n{source['text']}\n",
+            encoding="utf-8",
+        )
+        added = cli_ingest()
+        repeat = cli_ingest()
+        report.add(
+            "restart:new-note-dense",
+            added["e5"]["indexed"] == 1 and repeat["e5"]["indexed"] == 0,
+            f"CLI ingest --hybrid: {added['e5']['indexed']} dense note indexed, then "
+            f"{repeat['e5']['indexed']} (chunks {added['e5']['chunks']})",
+        )
+
+        chunks, _ = retrieval.chunks_of(cfg)
+        lexical_index = bm25.BM25().index([(chunk.key, chunk.text) for chunk in chunks])
+        corpus_chunks = [(chunk.key, chunk.text) for chunk in chunks]
+        bm25_targets = [key for key, _ in lexical_index.search(paraphrase, limit=20) if key.startswith(target)]
+        exact_targets = [hit.key for hit in exact.find(paraphrase, corpus_chunks) if hit.key.startswith(target)]
+        report.add(
+            "probe:lexical-paths-cannot-reach-it",
+            not bm25_targets and not exact_targets,
+            f"BM25 {len(bm25_targets)} and exact {len(exact_targets)} hit(s) for the paraphrase",
+        )
+
+        hybrid = retrieval.hybrid_search(cfg, paraphrase)
+        report.add(
+            "probe:dense-coverage-complete",
+            hybrid.incomplete is False
+            and bool(hybrid.hits)
+            and hybrid.hits[0].note_id == target
+            and hybrid.hits[0].source == "dense",
+            f"incomplete={hybrid.incomplete}, top={hybrid.hits[0].note_id if hybrid.hits else None},"
+            f" source={hybrid.hits[0].source if hybrid.hits else None}",
+        )
+
+        # --- 3b. two sessions, with a stack restart in between ----------------
+        for index, note_id in enumerate(("note-001", target), start=1):
 
             question = {
                 "note-001": "Quelle est la longueur totale de la flute Mireille ?",
-                "note-002": "hybrid: what soil temperature was recorded in bed A?",
+                target: f"hybrid: {paraphrase}",
             }[note_id]
             session = run(
                 [args.hermes, "-z", question, "--provider", "stub", "-m", MODEL, "--yolo"],
@@ -390,6 +422,19 @@ def main(argv: list[str] | None = None) -> int:
                 note_id in output and ".md" in output,
                 f"tool result carried {note_id} and a .md path" if note_id in output else output[-300:],
             )
+            if index == 2:
+                # The stub log keeps the tool result itself; assert on the full JSON rather
+                # than on whatever the terminal excerpt happened to include.
+                payload = " ".join(wanted[-1].get("tool_results") or []) if wanted else ""
+                compact = payload.replace(" ", "")
+                report.add(
+                    "session-2:full-tool-json",
+                    note_id in payload
+                    and ".md" in payload
+                    and '"incomplete":false' in compact
+                    and '"source":"dense"' in compact,
+                    payload[:400] if payload else "the stub logged no tool result",
+                )
 
         # --- 4. rollback of the dense index only -----------------------------
         before = cfg.resolved(cfg.paths.registry).read_bytes()
