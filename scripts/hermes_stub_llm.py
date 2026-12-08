@@ -78,7 +78,10 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(user, list):
             user = " ".join(part.get("text", "") for part in user if isinstance(part, dict))
 
-        chosen = pick_tool(tools, str(user))
+        raw_user = str(user)
+        hybrid_requested = raw_user.strip().lower().startswith("hybrid:")
+        query_text = raw_user.strip()[len("hybrid:"):].strip() if hybrid_requested else raw_user
+        chosen = pick_tool(tools, ("hybrid " if hybrid_requested else "") + query_text)
         record(
             {
                 "chosen": chosen,
@@ -89,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
         if chosen and not tool_messages:
-            arguments = json.dumps({"query": str(user), "limit": 3})
+            arguments = json.dumps({"query": query_text, "limit": 3})
             message = {
                 "role": "assistant",
                 "content": None,

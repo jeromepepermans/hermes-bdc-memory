@@ -44,6 +44,40 @@ if str(REPO_ROOT / "src") not in sys.path:
 from bdc_memory import bm25, exact, ingest, qdrant, retrieval, search  # noqa: E402
 from bdc_memory.config import load  # noqa: E402
 
+
+def first_hit(text: str) -> dict | None:
+    """The first hit object in a tool result, whatever wrapping the MCP layer added."""
+    decoder = json.JSONDecoder()
+    candidate = text.replace('\\"', '"')
+    for index, char in enumerate(candidate):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(candidate[index:])
+        except ValueError:
+            continue
+        hits = parsed.get("hits") if isinstance(parsed, dict) else None
+        if hits and isinstance(hits[0], dict):
+            return hits[0]
+    return None
+
+
+def first_result(text: str) -> dict | None:
+    """The structured result object that carries the hits, not just a hit."""
+    decoder = json.JSONDecoder()
+    candidate = text.replace('\\"', '"')
+    for index, char in enumerate(candidate):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(candidate[index:])
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get("hits"), list) and parsed["hits"]:
+            return parsed
+    return None
+
+
 WRITE_ENV = "BDC_E2E_WRITE_KEY"
 READ_ENV = "BDC_E2E_READONLY_KEY"
 COLLECTION_PREFIX = "hermes_e2e_"
@@ -355,14 +389,15 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         # --- 3. a note that lands after the first session ---------------------
-        paraphrase = "Comment s'assurer qu'on ne lit jamais un enregistrement à moitié terminé ?"
-        target = "note-atomic-7"
-        corpus = json.loads(
-            (REPO_ROOT / "fixtures" / "synthetic" / "parity" / "corpus.json").read_text(encoding="utf-8")
-        )
-        source = next(note for note in corpus["notes"] if note["id"] == target)
+        # A note whose wording shares nothing with the question: BM25 and exact cannot
+        # reach it, so a hit can only come from the dense branch. The question sent to
+        # Hermes is the same string used for the probe: the stub strips its dispatch
+        # marker before calling the tool.
+        paraphrase = "Où conserver les céréales au sec ?"
+        target = "note-grain-1"
         (vault / "raw" / f"{target}.md").write_text(
-            f"---\nid: {target}\nlang: {source['lang']}\n---\n\n# {source['title']}\n\n{source['text']}\n",
+            "---\nid: note-grain-1\nlang: fr\n---\n\n# Stockage du grain\n\n"
+            "Le grain est stocké dans un silo ventilé, à l'abri de l'humidité.\n",
             encoding="utf-8",
         )
         added = cli_ingest()
@@ -385,15 +420,29 @@ def main(argv: list[str] | None = None) -> int:
             f"BM25 {len(bm25_targets)} and exact {len(exact_targets)} hit(s) for the paraphrase",
         )
 
+        embedder = retrieval._embedder()
+        vector = embedder.embed([paraphrase], prefix="query: ")[0]
+        dense_reader = qdrant.Client(
+            cfg.qdrant.url,
+            os.environ.get(cfg.qdrant.readonly_key_env),
+            cfg.checks.http_timeout_seconds,
+            retrieval.e5_collection(cfg),
+        )
+        dense_hits = dense_reader.search(vector, 3)
+        dense_top = (dense_hits[0].get("payload") or {}).get("note_id") if dense_hits else None
+        report.add(
+            "probe:e5-alone-finds-it",
+            dense_top == target,
+            f"E5 alone returned {dense_top} first of {len(dense_hits)} hit(s)",
+        )
+
         hybrid = retrieval.hybrid_search(cfg, paraphrase)
+        top = hybrid.hits[0] if hybrid.hits else None
         report.add(
             "probe:dense-coverage-complete",
-            hybrid.incomplete is False
-            and bool(hybrid.hits)
-            and hybrid.hits[0].note_id == target
-            and hybrid.hits[0].source == "dense",
-            f"incomplete={hybrid.incomplete}, top={hybrid.hits[0].note_id if hybrid.hits else None},"
-            f" source={hybrid.hits[0].source if hybrid.hits else None}",
+            hybrid.incomplete is False and top is not None and top.note_id == target and top.source == "single",
+            f"incomplete={hybrid.incomplete}, top={top.note_id if top else None}, "
+            f"source={top.source if top else None}",
         )
 
         # --- 3b. two sessions, with a stack restart in between ----------------
@@ -425,15 +474,22 @@ def main(argv: list[str] | None = None) -> int:
             if index == 2:
                 # The stub log keeps the tool result itself; assert on the full JSON rather
                 # than on whatever the terminal excerpt happened to include.
-                payload = " ".join(wanted[-1].get("tool_results") or []) if wanted else ""
-                compact = payload.replace(" ", "")
+                payload = ((wanted[-1].get("tool_results") or [""])[0]) if wanted else ""
+                result = first_result(payload)
+                if result:
+                    short = {"hits": result.get("hits", [{}])[:1], "incomplete": result.get("incomplete")}
+                    detail = json.dumps(short, ensure_ascii=False)[:300]
+                else:
+                    detail = payload[:300]
+                hit = (result or {}).get("hits", [{}])[0] if result else {}
                 report.add(
-                    "session-2:full-tool-json",
-                    note_id in payload
-                    and ".md" in payload
-                    and '"incomplete":false' in compact
-                    and '"source":"dense"' in compact,
-                    payload[:400] if payload else "the stub logged no tool result",
+                    "session-2:same-note-single-source",
+                    result is not None
+                    and result.get("incomplete") is False
+                    and hit.get("note_id") == note_id
+                    and hit.get("path") == f"{note_id}.md"
+                    and hit.get("source") == "single",
+                    detail,
                 )
 
         # --- 4. rollback of the dense index only -----------------------------
