@@ -7,12 +7,18 @@ notes arrive through an authorized raw intake, become a Markdown/Obsidian-compat
 wiki with a registry, are indexed in Qdrant, and are retrieved through a **read-only**
 MCP server that always returns a source.
 
-> **Status: milestone 3 of 4.** Detection (`doctor`), planning (`plan`), a
-> backup-first install (`apply`), ingestion (`ingest`), hybrid retrieval (`search`), a
-> read-only MCP server (`mcp`), verification (`verify`) and restore (`restore`,
-> `rollback`) exist. Milestone 4 is release preparation: measured benchmark, tag,
-> release notes. **Nothing here is release-ready, and nothing here has been proven on a
-> production installation yet.**
+> **Status: released — 0.4.2.** `doctor`, `plan`, `apply`, `ingest --hybrid`, hybrid
+> `search`, a read-only MCP server, `verify`, `restore` and `rollback` are implemented
+> and tested on synthetic corpora. Start with the
+> [hybrid quickstart](#hybrid-retrieval-040): `ingest --hybrid` is what keeps the dense
+> index current, on the first ingestion and on every scheduled one. Nothing here is a
+> production deployment guide, and no host is supported beyond the tested matrix.
+>
+> **Measured evidence, with its limits.** On a synthetic corpus, a fresh Hermes session
+> retrieved and cited a newly added note from a French paraphrase through E5, while BM25
+> and exact could not find it —
+> [run 47950277908, job 147086264847](https://github.com/jeromepepermans/hermes-bdc-memory/actions/runs/47950277908/job/147086264847). This is not the CI of the tag and not a
+> production or real-Scrib validation.
 
 This is an independent project. It is **not** an official Hermes integration, and it
 makes no legal, compliance or accuracy guarantee. It stores and retrieves what a
@@ -80,9 +86,9 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | Milestone | Scope | State |
 |---|---|---|
 | 1 | Clean skeleton, bilingual README, `doctor`, `plan` | **shipped** (0.1.0) |
-| 2 | `apply` (idempotent, backed up), persistent manifest, Qdrant collection, MCP registration snippet | **delivered in 0.2.0** on branch `feat/milestone-2-apply`, pending review; MCP registration stays a manual step |
-| 3 | Ingestion (raw → wiki → registry → Qdrant), hybrid search, MCP server, `verify`, `restore` / `rollback` | **delivered in 0.3.0** on branch `feat/milestone-3-ingestion`, pending review |
-| 4 | Release preparation: measured benchmark, release notes, tag | notes prepared, **no tag cut** |
+| 2 | `apply` (idempotent, backed up), persistent manifest, Qdrant collection, MCP registration snippet | **delivered in 0.2.0**; MCP registration stays a manual step |
+| 3 | Ingestion (raw → wiki → registry → Qdrant), hybrid search, MCP server, `verify`, `restore` / `rollback` | **delivered in 0.3.0** |
+| 4 | Release preparation: measured benchmark, release notes, tag | released as **[0.4.2](https://github.com/jeromepepermans/hermes-bdc-memory/releases/tag/v0.4.2)** |
 
 Version pins for the container image and the embedding model are intentionally **empty**
 until they are tested. `apply` refuses to pull an unpinned image — that is the point.
@@ -199,15 +205,33 @@ in [docs/approval-and-interruptions.md](docs/approval-and-interruptions.md).
 The digest is bound to the host state: an `apply` that writes files changes it. Run
 `plan` once more after that, and approve the fresh digest before `--start-services`.
 
-## Ingest, search, verify (milestone 3)
+## Ingest, search, verify
+
+Two paths share one command name. **Base ingestion** maintains the lexical index.
+**Hybrid** adds the E5 dense index beside it — the only way a new note becomes reachable
+by paraphrase, on the first ingestion and on every scheduled one.
 
 ```bash
-hermes-bdc-memory ingest  --config <file>      # raw -> wiki -> registry -> Qdrant
-hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <file>
-hermes-bdc-memory verify  --config <file>      # registry, hashes, index, retrieval, MCP
-hermes-bdc-memory mcp     --config <file>      # read-only MCP server on stdio
-hermes-bdc-memory rollback --config <file>     # restore the most recent backup
+# base ingestion — lexical index only
+hermes-bdc-memory ingest --config <file>            # raw -> wiki -> registry -> Qdrant
+hermes-bdc-memory search "quelle longueur fait la flute ?" --config <file>
+hermes-bdc-memory verify --config <file>            # registry, hashes, index, retrieval, MCP
+hermes-bdc-memory mcp    --config <file>            # read-only MCP server on stdio
+hermes-bdc-memory rollback --config <file>          # restore the most recent backup
 ```
+
+```bash
+# hybrid — needs pip install ".[e5]" and BDC_E5_MODEL_DIR
+python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5   # pinned snapshot, sha256 checked
+export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory ingest --hybrid --config <file>    # base pass first, then the dense index
+hermes-bdc-memory search "une reformulation" --config <file> --hybrid
+hermes-bdc-memory verify --config <file>             # also reports dense coverage
+```
+
+Without `--hybrid`, ingestion stays lexical and `search` answers from the lexical index
+only; if a dense index exists but does not cover the corpus, the result says
+`incomplete: true` instead of pretending otherwise.
 
 **Ingestion** reads `vault/raw/`, writes `vault/wiki/<id>.md`, one JSON Lines record per
 note in the registry, and one point per chunk in Qdrant. The intake is a file contract:
