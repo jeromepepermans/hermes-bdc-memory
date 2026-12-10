@@ -7,12 +7,19 @@ les notes arrivent par une ingestion brute autorisée, deviennent un wiki Markdo
 compatible Obsidian accompagné d'un registre, sont indexées dans Qdrant, et sont
 retrouvées via un serveur MCP **en lecture seule** qui renvoie toujours sa source.
 
-> **État : jalon 3 sur 4.** Détection (`doctor`), planification (`plan`), installation
-> sauvegardée (`apply`), ingestion (`ingest`), recherche hybride (`search`), serveur MCP
-> en lecture seule (`mcp`), vérification (`verify`) et restauration (`restore`,
-> `rollback`) existent. Le jalon 4 est la préparation de publication : benchmark mesuré,
-> tag, notes de version. **Rien ici n'est prêt pour la publication, et rien n'a encore été
-> éprouvé sur une installation de production.**
+> **État : publié — 0.4.2.** `doctor`, `plan`, `apply`, `ingest --hybrid`, la recherche
+> hybride, un serveur MCP en lecture seule, `verify`, `restore` et `rollback` sont
+> implémentés et testés sur des corpus synthétiques. Commencez par le
+> [démarrage hybride](#recherche-hybride-040) : `ingest --hybrid` est ce qui maintient
+> l'index dense à jour, à la première ingestion comme à chaque ingestion planifiée.
+> Rien ici n'est un guide de déploiement en production, et aucun hôte n'est pris en
+> charge au-delà de la matrice testée.
+>
+> **Preuve mesurée, avec ses limites.** Sur un corpus synthétique, une session Hermes
+> neuve a retrouvé et cité une note nouvellement ajoutée à partir d'une reformulation
+> française, via E5, alors que BM25 et exact ne la retrouvaient pas —
+> [run 47950277908, job 147086264847](https://github.com/jeromepepermans/hermes-bdc-memory/actions/runs/47950277908/job/147086264847). Ce n'est ni la CI du tag, ni une
+> validation en production ou du vrai Scrib.
 
 Projet indépendant. Ce n'est **pas** une intégration officielle de Hermes, et il
 n'apporte aucune garantie juridique, de conformité ou d'exactitude. Il stocke et
@@ -83,7 +90,7 @@ Détails : [docs/architecture.md](docs/architecture.md).
 | 1 | Squelette propre, README bilingue, `doctor`, `plan` | **livré** (0.1.0) |
 | 2 | `apply` (idempotent, sauvegardé), manifeste persistant, collection Qdrant, snippet d'enregistrement MCP | **livré en 0.2.0** sur la branche `feat/milestone-2-apply`, en attente de revue ; l'enregistrement MCP reste une étape manuelle |
 | 3 | Ingestion (raw → wiki → registre → Qdrant), recherche hybride, serveur MCP, `verify`, `restore` / `rollback` | **livré en 0.3.0** sur la branche `feat/milestone-3-ingestion`, en attente de revue |
-| 4 | Préparation de publication : benchmark mesuré, notes de version, tag | notes préparées, **aucun tag créé** |
+| 4 | Préparation de publication : benchmark mesuré, notes de version, tag | publié en **0.4.2** |
 
 Les versions de l'image de conteneur et du modèle d'embedding sont volontairement
 **vides** tant qu'elles ne sont pas testées. `apply` refusera de tirer une image non
@@ -156,10 +163,14 @@ humaine, décrite dans
 Le digest est lié à l'état de l'hôte : un `apply` qui écrit des fichiers le change.
 Relancez `plan` ensuite, et approuvez ce nouveau digest avant `--start-services`.
 
-## Ingestion, recherche, vérification (jalon 3)
+## Ingestion, recherche, vérification
+
+**Chemin historique (0.3.0).** Les exemples ci-dessous sans `--hybrid` ne maintiennent
+que l'index lexical ; ajoutez `--hybrid` à chaque ingestion devant être retrouvée
+sémantiquement.
 
 ```bash
-hermes-bdc-memory ingest  --config <fichier>   # raw -> wiki -> registre -> Qdrant
+hermes-bdc-memory ingest --hybrid --config <fichier>   # raw -> wiki -> registre -> Qdrant, puis l'index dense
 hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <fichier>
 hermes-bdc-memory verify  --config <fichier>   # registre, empreintes, index, recherche, MCP
 hermes-bdc-memory mcp     --config <fichier>   # serveur MCP en lecture seule sur stdio
