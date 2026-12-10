@@ -88,9 +88,9 @@ Détails : [docs/architecture.md](docs/architecture.md).
 | Jalon | Périmètre | État |
 |---|---|---|
 | 1 | Squelette propre, README bilingue, `doctor`, `plan` | **livré** (0.1.0) |
-| 2 | `apply` (idempotent, sauvegardé), manifeste persistant, collection Qdrant, snippet d'enregistrement MCP | **livré en 0.2.0** sur la branche `feat/milestone-2-apply`, en attente de revue ; l'enregistrement MCP reste une étape manuelle |
-| 3 | Ingestion (raw → wiki → registre → Qdrant), recherche hybride, serveur MCP, `verify`, `restore` / `rollback` | **livré en 0.3.0** sur la branche `feat/milestone-3-ingestion`, en attente de revue |
-| 4 | Préparation de publication : benchmark mesuré, notes de version, tag | publié en **0.4.2** |
+| 2 | `apply` (idempotent, sauvegardé), manifeste persistant, collection Qdrant, snippet d'enregistrement MCP | **livré en 0.2.0** ; l'enregistrement MCP reste une étape manuelle |
+| 3 | Ingestion (raw → wiki → registre → Qdrant), recherche hybride, serveur MCP, `verify`, `restore` / `rollback` | **livré en 0.3.0** |
+| 4 | Préparation de publication : benchmark mesuré, notes de version, tag | publié en **[0.4.2](https://github.com/jeromepepermans/hermes-bdc-memory/releases/tag/v0.4.2)** |
 
 Les versions de l'image de conteneur et du modèle d'embedding sont volontairement
 **vides** tant qu'elles ne sont pas testées. `apply` refusera de tirer une image non
@@ -165,17 +165,32 @@ Relancez `plan` ensuite, et approuvez ce nouveau digest avant `--start-services`
 
 ## Ingestion, recherche, vérification
 
-**Chemin historique (0.3.0).** Les exemples ci-dessous sans `--hybrid` ne maintiennent
-que l'index lexical ; ajoutez `--hybrid` à chaque ingestion devant être retrouvée
-sémantiquement.
+Deux chemins, un seul nom de commande. L'**ingestion de base** maintient l'index
+lexical. L'**hybride** ajoute l'index dense E5 à côté — seule façon pour une note
+nouvelle d'être retrouvée par reformulation, à la première ingestion comme à chaque
+ingestion planifiée.
 
 ```bash
-hermes-bdc-memory ingest --hybrid --config <fichier>   # raw -> wiki -> registre -> Qdrant, puis l'index dense
-hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <fichier>
-hermes-bdc-memory verify  --config <fichier>   # registre, empreintes, index, recherche, MCP
-hermes-bdc-memory mcp     --config <fichier>   # serveur MCP en lecture seule sur stdio
-hermes-bdc-memory rollback --config <fichier>  # restaure la sauvegarde la plus récente
+# ingestion de base — index lexical uniquement
+hermes-bdc-memory ingest --config <fichier>            # raw -> wiki -> registre -> Qdrant
+hermes-bdc-memory search "quelle longueur fait la flute ?" --config <fichier>
+hermes-bdc-memory verify --config <fichier>            # registre, empreintes, index, recherche, MCP
+hermes-bdc-memory mcp    --config <fichier>            # serveur MCP en lecture seule sur stdio
+hermes-bdc-memory rollback --config <fichier>          # restaure la sauvegarde la plus récente
 ```
+
+```bash
+# hybride — exige pip install ".[e5]" et BDC_E5_MODEL_DIR
+python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5   # instantané épinglé, sha256 vérifié
+export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory ingest --hybrid --config <fichier> # passe de base d'abord, puis l'index dense
+hermes-bdc-memory search "une reformulation" --config <fichier> --hybrid
+hermes-bdc-memory verify --config <fichier>          # signale aussi la couverture dense
+```
+
+Sans `--hybrid`, l'ingestion reste lexicale et `search` répond depuis l'index lexical
+seul ; si un index dense existe mais ne couvre pas le corpus, le résultat porte
+`incomplete: true` plutôt que de laisser croire le contraire.
 
 **L'ingestion** lit `vault/raw/`, écrit `vault/wiki/<id>.md`, un enregistrement JSON Lines
 par note dans le registre, et un point par fragment dans Qdrant. L'intake est un contrat

@@ -88,7 +88,7 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | 1 | Clean skeleton, bilingual README, `doctor`, `plan` | **shipped** (0.1.0) |
 | 2 | `apply` (idempotent, backed up), persistent manifest, Qdrant collection, MCP registration snippet | **delivered in 0.2.0**; MCP registration stays a manual step |
 | 3 | Ingestion (raw → wiki → registry → Qdrant), hybrid search, MCP server, `verify`, `restore` / `rollback` | **delivered in 0.3.0** |
-| 4 | Release preparation: measured benchmark, release notes, tag | released as **0.4.2** |
+| 4 | Release preparation: measured benchmark, release notes, tag | released as **[0.4.2](https://github.com/jeromepepermans/hermes-bdc-memory/releases/tag/v0.4.2)** |
 
 Version pins for the container image and the embedding model are intentionally **empty**
 until they are tested. `apply` refuses to pull an unpinned image — that is the point.
@@ -207,16 +207,31 @@ The digest is bound to the host state: an `apply` that writes files changes it. 
 
 ## Ingest, search, verify
 
-**Historical path (0.3.0).** The examples below without `--hybrid` maintain the lexical
-index only; add `--hybrid` to every ingestion that must be searchable semantically.
+Two paths share one command name. **Base ingestion** maintains the lexical index.
+**Hybrid** adds the E5 dense index beside it — the only way a new note becomes reachable
+by paraphrase, on the first ingestion and on every scheduled one.
 
 ```bash
-hermes-bdc-memory ingest --hybrid --config <file>   # raw -> wiki -> registry -> Qdrant, then the dense index
-hermes-bdc-memory search  "quelle longueur fait la flute ?" --config <file>
-hermes-bdc-memory verify  --config <file>      # registry, hashes, index, retrieval, MCP
-hermes-bdc-memory mcp     --config <file>      # read-only MCP server on stdio
-hermes-bdc-memory rollback --config <file>     # restore the most recent backup
+# base ingestion — lexical index only
+hermes-bdc-memory ingest --config <file>            # raw -> wiki -> registry -> Qdrant
+hermes-bdc-memory search "quelle longueur fait la flute ?" --config <file>
+hermes-bdc-memory verify --config <file>            # registry, hashes, index, retrieval, MCP
+hermes-bdc-memory mcp    --config <file>            # read-only MCP server on stdio
+hermes-bdc-memory rollback --config <file>          # restore the most recent backup
 ```
+
+```bash
+# hybrid — needs pip install ".[e5]" and BDC_E5_MODEL_DIR
+python3 scripts/fetch_e5.py --into ~/.cache/bdc-e5   # pinned snapshot, sha256 checked
+export BDC_E5_MODEL_DIR=~/.cache/bdc-e5
+hermes-bdc-memory ingest --hybrid --config <file>    # base pass first, then the dense index
+hermes-bdc-memory search "une reformulation" --config <file> --hybrid
+hermes-bdc-memory verify --config <file>             # also reports dense coverage
+```
+
+Without `--hybrid`, ingestion stays lexical and `search` answers from the lexical index
+only; if a dense index exists but does not cover the corpus, the result says
+`incomplete: true` instead of pretending otherwise.
 
 **Ingestion** reads `vault/raw/`, writes `vault/wiki/<id>.md`, one JSON Lines record per
 note in the registry, and one point per chunk in Qdrant. The intake is a file contract:
